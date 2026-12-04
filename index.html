@@ -32508,8 +32508,9 @@ function AbaAvisos({
   const podeGerenciarAvisos = ehAdministrador(usuario);
   const agora = new Date();
   const avisosAtivos = avisos.filter(a => statusComputadoAviso(a, agora) === 'ativo');
-  const destaque = avisosAtivos.find(a => a.destaque) || null;
-  const avisosNormais = avisosAtivos.filter(a => a.id !== destaque?.id);
+  // todos os avisos marcados como destaque aparecem no quadro azul de destaque (um embaixo do outro)
+  const destaques = avisosAtivos.filter(a => a.destaque);
+  const avisosNormais = avisosAtivos.filter(a => !a.destaque);
   useEffect(() => {
     if (avisosAtivos.length === 0) return;
     const vistos = usuario.avisosVistos || [];
@@ -32618,7 +32619,8 @@ function AbaAvisos({
   }, "➕ Novo aviso"), /*#__PURE__*/React.createElement("button", {
     className: "btn secundario",
     onClick: () => setModalGerenciarAberto(true)
-  }, "⚙️ Gerenciar avisos")), destaque && /*#__PURE__*/React.createElement("div", {
+  }, "⚙️ Gerenciar avisos")), destaques.map(destaque => /*#__PURE__*/React.createElement("div", {
+    key: destaque.id,
     className: "card",
     style: {
       padding: 0,
@@ -32705,7 +32707,7 @@ function AbaAvisos({
       color: '#fff'
     },
     onClick: () => setAvisoAberto(destaque)
-  }, "Ver mais →"))), /*#__PURE__*/React.createElement("div", {
+  }, "Ver mais →")))), /*#__PURE__*/React.createElement("div", {
     style: {
       marginBottom: 22
     }
