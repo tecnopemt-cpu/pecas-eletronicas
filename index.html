@@ -4824,7 +4824,8 @@ function BlocoAssinatura({
   documento,
   cliente,
   colecao,
-  usuario
+  usuario,
+  semTitulo
 }) {
   const [processando, setProcessando] = useState(false);
   const [modalPresencialAberto, setModalPresencialAberto] = useState(false);
@@ -4945,12 +4946,13 @@ function BlocoAssinatura({
       onClick: reimprimir
     }, "📄 Baixar PDF novamente"));
   }
+  // semTitulo: dentro de uma janela que já diz "Assinatura de ..." (não repete o título nem a moldura)
   return /*#__PURE__*/React.createElement("div", {
-    className: "card",
-    style: {
+    className: semTitulo ? 'bloco-assinatura-limpo' : 'card',
+    style: semTitulo ? undefined : {
       padding: 10
     }
-  }, /*#__PURE__*/React.createElement("div", {
+  }, !semTitulo && /*#__PURE__*/React.createElement("div", {
     style: {
       fontSize: 13,
       fontWeight: 700,
@@ -4992,74 +4994,28 @@ function BlocoAssinatura({
       color: 'var(--laranja-escuro)',
       marginTop: 8
     }
-  }, "O código antigo (6 dígitos) deste link não vale mais. Clique em \"Gerar novo código\" e envie o novo código de 4 dígitos ao cliente — o link continua o mesmo."), codigo && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
+  }, "O código antigo (6 dígitos) deste link não vale mais. Clique em \"Gerar novo código\" e envie o novo código de 4 dígitos ao cliente — o link continua o mesmo."), codigo && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn",
     style: {
-      fontSize: 11.5,
-      color: 'var(--texto-fraco)',
-      marginBottom: 6
-    }
-  }, "Envie o link e o código separados pro cliente (ex: link pelo WhatsApp, código por outra mensagem):"), /*#__PURE__*/React.createElement("div", {
-    style: {
-      display: 'flex',
-      gap: 6,
-      marginBottom: 8
-    }
-  }, /*#__PURE__*/React.createElement("input", {
-    readOnly: true,
-    value: linkAssinatura(tipo, documento.id),
-    style: {
-      fontSize: 12
+      width: '100%'
     },
-    onClick: e => e.target.select()
-  }), /*#__PURE__*/React.createElement("button", {
-    type: "button",
-    className: "btn secundario pequeno",
-    onClick: () => copiar(linkAssinatura(tipo, documento.id))
-  }, "Copiar")), /*#__PURE__*/React.createElement("div", {
-    style: {
-      display: 'flex',
-      alignItems: 'center',
-      gap: 8,
-      flexWrap: 'wrap'
-    }
-  }, /*#__PURE__*/React.createElement("span", {
-    style: {
-      fontSize: 13
-    }
-  }, "Código: ", /*#__PURE__*/React.createElement("strong", {
-    style: {
-      fontSize: 16,
-      letterSpacing: 1
-    }
-  }, codigo)), /*#__PURE__*/React.createElement("button", {
-    type: "button",
-    className: "btn secundario pequeno",
-    onClick: () => copiar(blocoCodigoAssinatura(codigo).join('\n')),
-    title: "Copia o código em destaque, pronto para enviar ao cliente"
-  }, "Copiar código")), /*#__PURE__*/React.createElement("div", {
+    onClick: () => copiar(mensagemAssinatura(tipo, documento, linkAssinatura(tipo, documento.id), codigo)),
+    title: "Copia a mensagem pronta para o cliente, com o link e o código em destaque"
+  }, "📋 Copiar link com o código"), /*#__PURE__*/React.createElement("div", {
     className: "codigo-assinatura-situacao",
     style: {
       fontSize: 11.5,
       marginTop: 6,
       color: situacaoCodigo ? 'var(--vermelho)' : 'var(--texto-fraco)'
     }
-  }, situacaoCodigo || `Válido até ${expiraCodigo ? expiraCodigo.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '-'} · uso único · ${CODIGO_ASSINATURA_TENTATIVAS} tentativas`), /*#__PURE__*/React.createElement("button", {
-    type: "button",
-    className: "btn secundario pequeno",
+  }, "Código: ", /*#__PURE__*/React.createElement("strong", {
     style: {
-      marginTop: 8,
-      width: '100%'
-    },
-    onClick: () => copiar(mensagemAssinatura(tipo, documento, linkAssinatura(tipo, documento.id), codigo))
-  }, "📋 Copiar mensagem com link e código"), /*#__PURE__*/React.createElement("button", {
-    type: "button",
-    className: "btn secundario pequeno",
-    style: {
-      marginTop: 6,
-      width: '100%'
-    },
-    onClick: () => copiar(mensagemAssinatura(tipo, documento, linkAssinatura(tipo, documento.id), null))
-  }, "📋 Copiar mensagem só com o link (código à parte)")), modalPresencialAberto && /*#__PURE__*/React.createElement(ModalAssinarPresencial, {
+      fontSize: 13,
+      letterSpacing: 1,
+      color: 'var(--texto)'
+    }
+  }, codigo), " · ", situacaoCodigo || `válido até ${expiraCodigo ? expiraCodigo.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '-'} · uso único · ${CODIGO_ASSINATURA_TENTATIVAS} tentativas`)), modalPresencialAberto && /*#__PURE__*/React.createElement(ModalAssinarPresencial, {
     tipo: tipo,
     documento: documento,
     cliente: cliente,
@@ -22975,8 +22931,10 @@ function AbaLotes({
     documento: loteParaAssinar,
     cliente: clientes.find(c => c.id === loteParaAssinar.clienteId),
     colecao: "lotes",
-    usuario: usuario
+    usuario: usuario,
+    semTitulo: true
   }), /*#__PURE__*/React.createElement("div", {
+    className: "so-desktop",
     style: {
       display: 'flex',
       justifyContent: 'flex-end',
