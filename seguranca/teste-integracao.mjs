@@ -351,6 +351,17 @@ try {
   const rt = await ler('orcamentos/' + idRT);
   passo('concorrência: B salva o pedido sem apagar a observação que A gravou', rt.numeroPedidoCompras === 'PED-B' && rt.observacao === 'Observação de A' && rt.status === 'Concluído', JSON.stringify({ p: rt.numeroPedidoCompras, o: rt.observacao, s: rt.status }));
   passo('nenhum orçamento duplicado', (await listar('orcamentos')).filter(o => o.numero === 7001).length === 1);
+  // desconto no orçamento: 10% sobre o subtotal, total e comissão já com desconto, registrado no histórico
+  etapa = 'desconto';
+  await cartaoB.getByText('📅', { exact: false }).click(); await B.waitForSelector('form.modal');
+  await B.locator('form.modal .orc-desconto select').selectOption('pct');
+  await B.locator('form.modal #orc-desconto-valor').fill('10');
+  const linhaSub = await B.locator('form.modal .orc-subtotais').innerText().catch(() => '');
+  await B.locator('form.modal button.btn:not(.secundario)').last().click(); await esperar(3000);
+  const rtD = await ler('orcamentos/' + idRT);
+  const comD = (await listar('comissoes')).filter(c => c.orcamentoId === idRT).reduce((t, c) => t + (Number(c.valor) || 0), 0);
+  passo('desconto: 10% aplicado (subtotal, desconto e total gravados) e mostrado na ficha', rtD.subtotal > 0 && Math.abs(rtD.descontoValor - rtD.subtotal * 0.1) < 0.01 && Math.abs(rtD.total - rtD.subtotal * 0.9) < 0.01 && rtD.desconto && rtD.desconto.tipo === 'pct' && /Subtotal/.test(linhaSub) && /Desconto \(10%\)/.test(linhaSub), JSON.stringify({ s: rtD.subtotal, d: rtD.descontoValor, t: rtD.total, linhaSub }));
+  passo('desconto: comissão recalculada sobre o total com desconto e histórico registrado', Math.abs(comD - (Number(rtD.comissaoTotal) || 0)) < 0.01 && (rtD.historico || []).some(h => /alterou o desconto de sem desconto para 10%/.test(h.texto || '')), JSON.stringify({ comD, ct: rtD.comissaoTotal }));
   passo('tempo real sem erros de permissão', w.erros.length === 0 && fabio.erros.length === 0, [...w.erros, ...fabio.erros].join(' | '));
   // 9) Desenvolvimento profissional: curso com certificado, resumo montado pelo sistema, funcionário vê o seu
   etapa = 'formação';

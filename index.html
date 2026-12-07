@@ -162,6 +162,12 @@
   @media (max-width:1000px){.pd-cats{grid-template-columns:1fr;}.pd-resumo{grid-template-columns:repeat(3,1fr);}.pd-resumo-tit,.pd-tendencia{grid-column:1/-1;}.pd-resumo-num{border-left:none;border-top:1px solid var(--borda);}.pd-resumo-num+.pd-resumo-num{border-left:1px solid var(--borda);}.pd-tendencia{clip-path:none;padding-left:18px!important;}}
   @media (max-width:640px){.pd-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}.pd-kpi-valor{font-size:27px;}.pd-titulo h2{font-size:25px;}.pd-cab-acoes{width:100%;}.pd-periodo{flex:1;}.pd-periodo-btn{width:100%;justify-content:space-between;font-size:13px;padding:10px 12px;}.pd-exportar{padding:10px 12px;}.pd-pop{left:0;right:auto;}.pd-bloco{padding:14px 12px;}.pd-legenda{margin-left:0;}.pd-resumo-num strong{font-size:24px;}}
   .notif-clicavel{cursor:pointer;}
+  .orc-desconto{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:14px;}
+  .orc-desconto label{margin:0;font-weight:600;}
+  .orc-desconto select{width:72px;}
+  .orc-desconto input{width:130px;text-align:right;}
+  .orc-subtotais{margin-top:8px;text-align:right;font-size:13.5px;color:var(--texto-fraco);line-height:1.5;}
+  .orc-desconto-linha{color:var(--verde);font-weight:600;}
   .faixa-edicao-entrada{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;background:var(--laranja-bg);border:1px solid var(--laranja);border-radius:8px;padding:8px 12px;margin-bottom:12px;font-size:12.5px;}
   .faixa-edicao-entrada.travada{background:var(--fundo);border-color:var(--borda);color:var(--texto-fraco);}
   .aviso-edicao-entrada{background:var(--laranja-bg);border:1px solid var(--laranja);border-radius:8px;padding:8px 12px;margin-bottom:12px;font-size:12.5px;line-height:1.4;}
@@ -4182,6 +4188,22 @@ async function gerarPdfOrcamentoImpressao(orcamento, cliente) {
   doc.setLineWidth(0.3);
   doc.line(margemX, y - 1.5, margemX + larguraUtil, y - 1.5);
   y += 6;
+  if (Number(orcamento.descontoValor) > 0) {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9.5);
+    const subt = Number(orcamento.subtotal) || Number(orcamento.total) + Number(orcamento.descontoValor);
+    doc.text('Subtotal', colDescricao, y);
+    doc.text(formatMoeda(subt), margemX + larguraUtil, y, {
+      align: 'right'
+    });
+    y += 5.5;
+    const d = orcamento.desconto || {};
+    doc.text(`Desconto${d.tipo === 'pct' ? ` (${String(d.valor).replace('.', ',')}%)` : ''}`, colDescricao, y);
+    doc.text('- ' + formatMoeda(orcamento.descontoValor), margemX + larguraUtil, y, {
+      align: 'right'
+    });
+    y += 6;
+  }
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10.5);
   doc.text('TOTAL', colDescricao, y);
@@ -26333,10 +26355,21 @@ function ModalOrcamento({
     valorUnit: 0
   }]);
   const [salvando, setSalvando] = useState(false);
-  const total = itens.reduce((s, i) => {
+  const subtotal = itens.reduce((s, i) => {
     const travado = i.tipo === 'garantia' || i.tipo === 'naoConsertada';
     return s + (Number(i.qtd) || 0) * (travado ? 0 : Number(i.valorUnit) || 0);
   }, 0);
+  // desconto: em R$ ou em %, sobre a soma das peças. O total (e a comissão) já sai com o desconto.
+  const [descTipo, setDescTipo] = useState(orcamento?.desconto?.tipo || 'valor');
+  const [descValor, setDescValor] = useState(orcamento?.desconto?.valor ? String(orcamento.desconto.valor) : '');
+  const descNum = Math.max(0, Number(String(descValor).replace(',', '.')) || 0);
+  const descontoValor = Math.round(Math.min(subtotal, descTipo === 'pct' ? subtotal * Math.min(descNum, 100) / 100 : descNum) * 100) / 100;
+  const total = Math.round((subtotal - descontoValor) * 100) / 100;
+  const descontoDados = descNum > 0 ? {
+    tipo: descTipo,
+    valor: descTipo === 'pct' ? Math.min(descNum, 100) : descNum
+  } : null;
+  const textoDesconto = d => !d || !(Number(d.valor) > 0) ? 'sem desconto' : d.tipo === 'pct' ? `${String(d.valor).replace('.', ',')}%` : formatMoeda(d.valor);
   function mudarItem(i, campo, valor) {
     setItens(prev => prev.map((it, idx) => idx === i ? {
       ...it,
@@ -26382,7 +26415,10 @@ function ModalOrcamento({
         numeroPedidoCompras,
         observacao,
         itens: itensComTipo,
-        total
+        total,
+        subtotal,
+        desconto: descontoDados,
+        descontoValor
       };
       // o status só muda pelo quadro: salvar a ficha não pode desfazer uma movimentação feita por outra pessoa
       if (!orcamento.status) dados.status = 'Pendente orçamento';
@@ -26393,6 +26429,8 @@ function ModalOrcamento({
       if (pedAnt !== pedNovo) novosHistoricos.push(!pedAnt ? `incluiu o número do pedido de compra: ${pedNovo}.` : !pedNovo ? `removeu o número do pedido de compra (era ${pedAnt}).` : `alterou o número do pedido de compra de ${pedAnt} para ${pedNovo}.`);
       if (String(orcamento.observacao || '').trim() !== String(observacao || '').trim()) novosHistoricos.push('alterou a observação do orçamento.');
       const normItens = lista => JSON.stringify((lista || []).map(i => [String(i.descricao || ''), Number(i.qtd) || 0, Number(i.valorUnit) || 0, i.tipo || 'consertada']));
+      const descontoMudou = textoDesconto(orcamento.desconto) !== textoDesconto(descontoDados);
+      if (descontoMudou) novosHistoricos.push(`alterou o desconto de ${textoDesconto(orcamento.desconto)} para ${textoDesconto(descontoDados)} (total de ${formatMoeda(orcamento.total)} para ${formatMoeda(total)}).`);
       if (normItens(orcamento.itens) !== normItens(itensComTipo)) novosHistoricos.push((Number(orcamento.total) || 0) !== total ? `alterou os itens do orçamento (total de ${formatMoeda(orcamento.total)} para ${formatMoeda(total)}).` : 'alterou os itens do orçamento.');
       // Data do orçamento (criação)
       if (dataOrcamento && dataOrcamento !== dataOrcamentoInicial) {
@@ -26427,7 +26465,7 @@ function ModalOrcamento({
       ['numero', 'clienteId', 'numeroPedidoCompras', 'observacao', 'itens'].forEach(k => {
         if (igual(k, dados[k], orcamento[k])) {
           delete dados[k];
-          if (k === 'itens') delete dados.total;
+          if (k === 'itens' && !descontoMudou) ['total', 'subtotal', 'desconto', 'descontoValor'].forEach(c => delete dados[c]);
           return;
         }
         if (!igual(k, vivo[k], orcamento[k]) && !igual(k, vivo[k], dados[k])) conflitos.push(k);
@@ -26469,6 +26507,9 @@ function ModalOrcamento({
         observacao,
         itens: itensComTipo,
         total,
+        subtotal,
+        desconto: descontoDados,
+        descontoValor,
         comissaoTotal,
         status: 'Pendente orçamento',
         arquivado: false,
@@ -26700,8 +26741,33 @@ function ModalOrcamento({
     className: "btn secundario pequeno",
     onClick: addItem
   }, "+ Adicionar item"), /*#__PURE__*/React.createElement("div", {
+    className: "orc-desconto"
+  }, /*#__PURE__*/React.createElement("label", {
+    htmlFor: "orc-desconto-valor"
+  }, "Desconto"), /*#__PURE__*/React.createElement("select", {
+    value: descTipo,
+    onChange: e => setDescTipo(e.target.value),
+    "aria-label": "Tipo de desconto"
+  }, /*#__PURE__*/React.createElement("option", {
+    value: "valor"
+  }, "R$"), /*#__PURE__*/React.createElement("option", {
+    value: "pct"
+  }, "%")), /*#__PURE__*/React.createElement("input", {
+    id: "orc-desconto-valor",
+    type: "number",
+    min: "0",
+    step: "0.01",
+    max: descTipo === 'pct' ? 100 : undefined,
+    placeholder: "0",
+    value: descValor,
+    onChange: e => setDescValor(e.target.value)
+  })), descontoValor > 0 && /*#__PURE__*/React.createElement("div", {
+    className: "orc-subtotais"
+  }, /*#__PURE__*/React.createElement("div", null, "Subtotal: ", formatMoeda(subtotal)), /*#__PURE__*/React.createElement("div", {
+    className: "orc-desconto-linha"
+  }, "Desconto", descTipo === 'pct' ? ` (${String(descontoDados.valor).replace('.', ',')}%)` : '', ": \u2212 ", formatMoeda(descontoValor))), /*#__PURE__*/React.createElement("div", {
     style: {
-      marginTop: 16,
+      marginTop: descontoValor > 0 ? 4 : 16,
       textAlign: 'right',
       fontSize: 17,
       fontWeight: 700
