@@ -69,6 +69,9 @@ await gravar('loginsPublicos/walter', { email: emWAL });
 await gravar('loginsPublicos/fabio', { email: emFUN });
 await gravar('clientes/C1', { razaoSocial: 'Cliente Integração Ltda', cnpj: '11222333000181' });
 await gravar('catalogoPecas/P1', { descricao: 'Placa controladora', categoria: 'Placa', valorConserto: 300, criadoEm: new Date('2026-10-01T10:00:00Z') });
+const itemEd = { pecaCatalogoId: 'P1', pecaDescricao: 'Placa controladora', quantidade: 1, qtdConsertada: 0, qtdGarantia: 0, qtdTeste: 0, qtdNaoConsertada: 0, qtdConsertadaOrcada: 0, qtdGarantiaOrcada: 0, qtdTesteOrcada: 0, qtdNaoConsertadaOrcada: 0, valorConserto: 300 };
+await gravar('lotes/LED1', { numero: 45, clienteId: 'C1', status: 'Em análise', arquivado: false, criadoEm: new Date('2026-10-22T10:00:00Z'), itens: [itemEd] });
+await gravar('lotes/LED2', { numero: 46, clienteId: 'C1', status: 'Em análise', arquivado: false, criadoEm: new Date('2026-10-22T11:00:00Z'), itens: [itemEd], assinaturaEntrada: { nome: 'Cliente', em: '2026-10-22T11:05:00Z' } });
 await gravar('lotes/L1', { numero: 41, clienteId: 'C1', status: 'Em análise', arquivado: false, criadoEm: new Date('2026-10-20T10:00:00Z'), itens: [{ pecaDescricao: 'Placa controladora', quantidade: 2 }] });
 await gravar('orcamentos/O1', { numero: 1, clienteId: 'C1', status: 'Pendente orçamento', total: 600, arquivado: false, ordemKanban: 1, criadoEm: new Date('2026-10-21T10:00:00Z'), itens: [{ descricao: 'Placa', qtd: 2, valorUnit: 300, tipo: 'consertada' }], historico: [] });
 await gravar('codigosAssinatura/entrada_L1', { tipo: 'entrada', colecao: 'lotes', documentoId: 'L1', campoAssinatura: 'assinaturaEntrada', codigo: '0372', expiraEm: new Date(Date.now() + 7 * 864e5), tentativas: 0, tentativa: '', tentativaPor: '', confirmado: false, usado: false });
@@ -133,6 +136,17 @@ try {
     await w.page.locator('.sidebar-item', { hasText: t }).first().click(); await w.page.waitForTimeout(1200);
   }
   passo('master passa por todas as telas sem erro de permissão', w.erros.length === 0, w.erros.join(' | '));
+  // entrada ainda sem assinatura: dá para alterar peças/cliente; assinada: bloqueada
+  await w.page.locator('.sidebar-item', { hasText: 'Entrada de Peças' }).first().click(); await w.page.waitForTimeout(1200);
+  await w.page.locator('tr.linha-clicavel', { hasText: '#45' }).locator('.btn-menu-pontos').click(); await w.page.waitForTimeout(300);
+  await w.page.locator('.modal button', { hasText: 'Alterar entrada' }).click(); await w.page.waitForTimeout(500);
+  const formEd = w.page.locator('form.modal', { hasText: 'Alterar entrada nº 45' });
+  await formEd.locator('input[type=number]').first().fill('3'); await formEd.locator('button', { hasText: 'Salvar alterações' }).click(); await esperar(1500);
+  const led1 = await ler('lotes/LED1');
+  passo('entrada sem assinatura: "Alterar entrada" muda a quantidade e registra a alteração', led1.itens[0].quantidade === 3 && (led1.historicoAlteracoes || []).length === 1 && /1× Placa controladora → 3× Placa controladora/.test(led1.historicoAlteracoes[0].resumo), JSON.stringify(led1.historicoAlteracoes || null));
+  await w.page.locator('tr.linha-clicavel', { hasText: '#46' }).locator('.btn-menu-pontos').click(); await w.page.waitForTimeout(300);
+  passo('entrada assinada: o menu não oferece "Alterar entrada" e mostra o bloqueio', await w.page.locator('.modal button', { hasText: 'Alterar entrada' }).count() === 0 && await w.page.locator('.modal .menu-acao-bloqueada').count() === 1);
+  await w.page.locator('.modal button', { hasText: 'Fechar' }).last().click(); await w.page.waitForTimeout(300);
   await w.page.locator('.sidebar-item', { hasText: 'Painel' }).first().click(); await w.page.waitForTimeout(1200);
   const kpisPainel = await w.page.locator('.pd-kpi').count();
   await w.page.locator('.pd-modos button', { hasText: 'Semanal' }).click(); await w.page.waitForTimeout(300);

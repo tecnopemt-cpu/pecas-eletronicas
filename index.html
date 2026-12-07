@@ -162,6 +162,10 @@
   @media (max-width:1000px){.pd-cats{grid-template-columns:1fr;}.pd-resumo{grid-template-columns:repeat(3,1fr);}.pd-resumo-tit,.pd-tendencia{grid-column:1/-1;}.pd-resumo-num{border-left:none;border-top:1px solid var(--borda);}.pd-resumo-num+.pd-resumo-num{border-left:1px solid var(--borda);}.pd-tendencia{clip-path:none;padding-left:18px!important;}}
   @media (max-width:640px){.pd-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}.pd-kpi-valor{font-size:27px;}.pd-titulo h2{font-size:25px;}.pd-cab-acoes{width:100%;}.pd-periodo{flex:1;}.pd-periodo-btn{width:100%;justify-content:space-between;font-size:13px;padding:10px 12px;}.pd-exportar{padding:10px 12px;}.pd-pop{left:0;right:auto;}.pd-bloco{padding:14px 12px;}.pd-legenda{margin-left:0;}.pd-resumo-num strong{font-size:24px;}}
   .notif-clicavel{cursor:pointer;}
+  .faixa-edicao-entrada{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;background:var(--laranja-bg);border:1px solid var(--laranja);border-radius:8px;padding:8px 12px;margin-bottom:12px;font-size:12.5px;}
+  .faixa-edicao-entrada.travada{background:var(--fundo);border-color:var(--borda);color:var(--texto-fraco);}
+  .aviso-edicao-entrada{background:var(--laranja-bg);border:1px solid var(--laranja);border-radius:8px;padding:8px 12px;margin-bottom:12px;font-size:12.5px;line-height:1.4;}
+  .menu-acao-bloqueada{font-size:12.5px;color:var(--texto-fraco);background:var(--fundo);border-radius:8px;padding:8px 10px;}
   .aviso-vivo-pilha{position:fixed;top:14px;right:14px;z-index:9000;display:flex;flex-direction:column;gap:10px;width:360px;max-width:calc(100vw - 28px);}
   .aviso-vivo{position:relative;display:flex;gap:12px;background:#fff;color:var(--texto);border:2px solid var(--st-garantia-cor,#EAB308);border-left-width:6px;border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.28);padding:12px 34px 12px 12px;animation:avisoEntra .35s ease-out;}
   .aviso-vivo-icone{font-size:26px;line-height:1;animation:avisoSino 1s ease-in-out 2;}
@@ -4035,6 +4039,8 @@ async function gerarPdfLoteImpressao(lote, cliente) {
 }
 function ModalMenuAcoes({
   titulo,
+  onEditar,
+  editarBloqueado,
   onCopiar,
   onImprimir,
   onExcluir,
@@ -4059,7 +4065,16 @@ function ModalMenuAcoes({
       flexDirection: 'column',
       gap: 8
     }
-  }, /*#__PURE__*/React.createElement("button", {
+  }, onEditar && /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn secundario",
+    style: {
+      justifyContent: 'flex-start'
+    },
+    onClick: onEditar
+  }, "\u270F\uFE0F Alterar entrada"), !onEditar && editarBloqueado && /*#__PURE__*/React.createElement("div", {
+    className: "menu-acao-bloqueada"
+  }, "\uD83D\uDD12 ", editarBloqueado), /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn secundario",
     style: {
@@ -22672,6 +22687,8 @@ function AbaLotes({
   const [loteAssinaturaId, setLoteAssinaturaId] = useState(null);
   const [menuLote, setMenuLote] = useState(null);
   const [loteParaCopiar, setLoteParaCopiar] = useState(null);
+  const [loteParaEditarId, setLoteParaEditarId] = useState(null);
+  const loteParaEditar = loteParaEditarId ? lotes.find(l => l.id === loteParaEditarId) || null : null;
   const [imprimindo, setImprimindo] = useState(false);
   const [modalArquivadosAberto, setModalArquivadosAberto] = useState(false);
   const [resultadoArquivado, setResultadoArquivado] = useState(null);
@@ -22900,12 +22917,20 @@ function AbaLotes({
     usuario: usuario,
     origemCopia: loteParaCopiar,
     aoFechar: () => setLoteParaCopiar(null)
+  }), loteParaEditar && /*#__PURE__*/React.createElement(ModalNovoLote, {
+    key: 'editar-' + loteParaEditar.id,
+    clientes: clientes,
+    catalogo: catalogo,
+    usuario: usuario,
+    editarLote: loteParaEditar,
+    aoFechar: () => setLoteParaEditarId(null)
   }), loteSelecionado && /*#__PURE__*/React.createElement(ModalLoteDetalhe, {
     lote: loteSelecionado,
     clientes: clientes,
     funcionarios: funcionarios,
     catalogo: catalogo,
     usuario: usuario,
+    aoEditar: () => setLoteParaEditarId(loteSelecionado.id),
     aoFechar: () => setLoteSelecionadoId(null)
   }), modalArquivadosAberto && /*#__PURE__*/React.createElement(ModalArquivados, {
     usuario: usuario,
@@ -22947,6 +22972,11 @@ function AbaLotes({
   }, "Fechar")))), menuLote && /*#__PURE__*/React.createElement(ModalMenuAcoes, {
     titulo: nomeCliente(menuLote.clienteId),
     imprimindo: imprimindo,
+    onEditar: entradaEditavel(menuLote, usuario) ? () => {
+      setLoteParaEditarId(menuLote.id);
+      setMenuLote(null);
+    } : null,
+    editarBloqueado: menuLote.assinaturaEntrada ? 'Entrada assinada: não pode mais ser alterada' : null,
     onCopiar: () => {
       setLoteParaCopiar(menuLote);
       setMenuLote(null);
@@ -22966,18 +22996,31 @@ function AbaLotes({
     aoFechar: () => setClienteParaVer(null)
   }));
 }
+// Entrada só pode ser alterada (peças, quantidades, cliente) ANTES de o cliente assinar a entrada.
+function entradaEditavel(l, usuario) {
+  return !!l && !l.assinaturaEntrada && !l.arquivado && l.status !== 'Concluído' && podeEditar(usuario, 'lotes');
+}
+// quantas unidades da peça já foram classificadas (conserto, garantia, teste, sem conserto)
+function qtdClassificadaItem(it) {
+  return (Number(it.qtdConsertada) || 0) + (Number(it.qtdGarantia) || 0) + (Number(it.qtdTeste) || 0) + (Number(it.qtdNaoConsertada) || 0);
+}
 function ModalNovoLote({
   clientes,
   catalogo,
   origemCopia,
+  editarLote,
   usuario,
   aoFechar
 }) {
-  const [clienteId, setClienteId] = useState(origemCopia?.clienteId || '');
-  const [itens, setItens] = useState(origemCopia?.itens?.length ? origemCopia.itens.map(it => ({
+  const baseItens = editarLote || origemCopia;
+  const [clienteId, setClienteId] = useState(baseItens?.clienteId || '');
+  const [itens, setItens] = useState(baseItens?.itens?.length ? baseItens.itens.map((it, idx) => ({
     pecaCatalogoId: it.pecaCatalogoId,
     quantidade: it.quantidade,
-    frota: frotaDe(it)
+    frota: frotaDe(it),
+    ...(editarLote ? {
+      _orig: idx
+    } : {})
   })) : [{
     pecaCatalogoId: '',
     quantidade: 1,
@@ -23006,7 +23049,124 @@ function ModalNovoLote({
     }]);
   }
   function removerItem(i) {
+    if (editarLote) {
+      const it = itens[i];
+      const orig = it && it._orig != null ? editarLote.itens[it._orig] : null;
+      if (orig && qtdClassificadaItem(orig) > 0) {
+        alert('Esta peça já foi classificada na análise e não pode ser removida. Ajuste a classificação antes.');
+        return;
+      }
+    }
     setItens(prev => prev.filter((_, idx) => idx !== i));
+  }
+  // ---- alteração de uma entrada ainda não assinada
+  async function salvarAlteracoes() {
+    if (!clienteId) {
+      alert('Selecione o cliente.');
+      return;
+    }
+    const validos = itens.filter(it => it.pecaCatalogoId && Number(it.quantidade) > 0);
+    if (!validos.length) {
+      alert('A entrada precisa ter ao menos uma peça com quantidade.');
+      return;
+    }
+    if (salvandoEntradaRef.current) return;
+    salvandoEntradaRef.current = true;
+    setSalvando(true);
+    try {
+      const ref = db.collection('lotes').doc(editarLote.id);
+      const atual = await ref.get({
+        source: 'server'
+      }).catch(() => ref.get());
+      const l = atual.exists ? atual.data() : null;
+      if (!l) throw new Error('entrada não encontrada');
+      if (l.assinaturaEntrada) {
+        alert('O cliente já assinou esta entrada: ela não pode mais ser alterada.');
+        aoFechar();
+        return;
+      }
+      const origItens = l.itens || [];
+      const erros = [];
+      const usados = new Set();
+      const novosItens = validos.map(it => {
+        const peca = catalogo.find(c => c.id === it.pecaCatalogoId);
+        const orig = it._orig != null ? origItens[it._orig] : null;
+        if (orig) usados.add(it._orig);
+        const qtd = Number(it.quantidade);
+        if (orig) {
+          const classif = qtdClassificadaItem(orig);
+          if (it.pecaCatalogoId !== orig.pecaCatalogoId && classif > 0) erros.push(`${orig.pecaDescricao || 'Peça'}: já classificada, não dá para trocar a peça.`);
+          if (qtd < classif) erros.push(`${orig.pecaDescricao || 'Peça'}: já tem ${classif} unidade(s) classificada(s); a quantidade não pode ficar menor.`);
+          const mudouPeca = it.pecaCatalogoId !== orig.pecaCatalogoId;
+          const novo = {
+            ...orig,
+            quantidade: qtd,
+            ...(mudouPeca ? {
+              pecaCatalogoId: it.pecaCatalogoId,
+              pecaDescricao: peca ? `${peca.codigo ? peca.codigo + ' — ' : ''}${peca.descricao}` : '',
+              valorConserto: Number(peca?.valorConserto) || 0
+            } : {})
+          };
+          if (frotaDe(it)) novo.frota = frotaDe(it);else delete novo.frota;
+          return novo;
+        }
+        return {
+          pecaCatalogoId: it.pecaCatalogoId,
+          pecaDescricao: peca ? `${peca.codigo ? peca.codigo + ' — ' : ''}${peca.descricao}` : '',
+          quantidade: qtd,
+          ...(frotaDe(it) ? {
+            frota: frotaDe(it)
+          } : {}),
+          qtdConsertada: 0,
+          qtdGarantia: 0,
+          qtdTeste: 0,
+          qtdNaoConsertada: 0,
+          qtdConsertadaOrcada: 0,
+          qtdGarantiaOrcada: 0,
+          qtdTesteOrcada: 0,
+          qtdNaoConsertadaOrcada: 0,
+          valorConserto: Number(peca?.valorConserto) || 0
+        };
+      });
+      origItens.forEach((o, idx) => {
+        if (!usados.has(idx) && qtdClassificadaItem(o) > 0) erros.push(`${o.pecaDescricao || 'Peça'}: já classificada, não pode ser removida.`);
+      });
+      if (clienteId !== l.clienteId) {
+        const orcs = await db.collection('orcamentos').where('loteId', '==', editarLote.id).limit(1).get();
+        if (!orcs.empty) erros.push('Já existe orçamento gerado desta entrada: o cliente não pode ser trocado.');
+      }
+      if (erros.length) {
+        alert('Não salvei as alterações:\n\n• ' + erros.join('\n• '));
+        return;
+      }
+      const resumo = [];
+      if (clienteId !== l.clienteId) resumo.push(`cliente: ${(clientes.find(c => c.id === l.clienteId) || {}).razaoSocial || '-'} → ${(clientes.find(c => c.id === clienteId) || {}).razaoSocial || '-'}`);
+      const desc = lista => lista.map(i => `${i.quantidade}× ${i.pecaDescricao || 'peça'}${i.frota ? ` (${i.frota})` : ''}`).join(', ');
+      if (desc(origItens) !== desc(novosItens)) resumo.push(`peças: ${desc(origItens)} → ${desc(novosItens)}`);
+      if (!resumo.length) {
+        aoFechar();
+        return;
+      }
+      await ref.update({
+        clienteId,
+        itens: novosItens,
+        historicoAlteracoes: firebase.firestore.FieldValue.arrayUnion({
+          em: new Date().toISOString(),
+          porId: usuario?.id || '',
+          por: usuario?.nome || '',
+          resumo: resumo.join(' · ')
+        }),
+        atualizadoEm: firebase.firestore.FieldValue.serverTimestamp()
+      });
+      aoFechar();
+    } catch (err) {
+      console.error(err);
+      const semRede = err && (err.code === 'unavailable' || err.code === 'deadline-exceeded') || !CONEXAO.online;
+      alert(semRede ? 'Sem conexão com o banco: as alterações NÃO foram salvas. Verifique a internet e tente de novo.' : `Não consegui salvar as alterações (${err && (err.code || err.message) || 'erro'}).`);
+    } finally {
+      salvandoEntradaRef.current = false;
+      setSalvando(false);
+    }
   }
   async function capturarFoto(file) {
     if (!file) return;
@@ -23029,6 +23189,7 @@ function ModalNovoLote({
   }
   async function salvar(e) {
     e.preventDefault();
+    if (editarLote) return salvarAlteracoes();
     if (!clienteId) {
       alert('Selecione o cliente.');
       return;
@@ -23104,15 +23265,17 @@ function ModalNovoLote({
     style: {
       marginTop: 0
     }
-  }, origemCopia ? 'Copiar entrada — nova entrada de peças' : 'Nova entrada de peças'), /*#__PURE__*/React.createElement("label", null, "Cliente"), /*#__PURE__*/React.createElement(SeletorCliente, {
+  }, editarLote ? `Alterar entrada nº ${editarLote.numero}` : origemCopia ? 'Copiar entrada — nova entrada de peças' : 'Nova entrada de peças'), editarLote && /*#__PURE__*/React.createElement("div", {
+    className: "aviso-edicao-entrada"
+  }, "\u270F\uFE0F Enquanto o cliente n\xE3o assina a entrada, d\xE1 para trocar o cliente, incluir, remover e mudar a quantidade das pe\xE7as. Depois da assinatura, a entrada fica bloqueada para essas altera\xE7\xF5es."), /*#__PURE__*/React.createElement("label", null, "Cliente"), /*#__PURE__*/React.createElement(SeletorCliente, {
     clientes: clientes,
     value: clienteId,
     onChange: setClienteId
-  }), /*#__PURE__*/React.createElement("label", {
+  }), !editarLote && /*#__PURE__*/React.createElement("label", {
     style: {
       marginTop: 16
     }
-  }, "Fotos do lote (até 3, pelo menos 1 obrigatória)"), /*#__PURE__*/React.createElement("div", {
+  }, "Fotos do lote (até 3, pelo menos 1 obrigatória)"), !editarLote && /*#__PURE__*/React.createElement("div", {
     style: {
       display: 'flex',
       gap: 8,
@@ -23255,7 +23418,7 @@ function ModalNovoLote({
   }, "Cancelar"), /*#__PURE__*/React.createElement("button", {
     className: "btn",
     disabled: salvando
-  }, salvando ? 'Salvando...' : 'Dar entrada'))));
+  }, salvando ? 'Salvando...' : editarLote ? 'Salvar alterações' : 'Dar entrada'))));
 }
 function ModalLoteDetalhe({
   lote,
@@ -23263,7 +23426,8 @@ function ModalLoteDetalhe({
   funcionarios,
   catalogo,
   usuario,
-  aoFechar
+  aoFechar,
+  aoEditar
 }) {
   const clienteObj = clientes.find(c => c.id === lote.clienteId);
   const nomeCliente = clienteObj?.razaoSocial || '-';
@@ -23667,7 +23831,15 @@ function ModalLoteDetalhe({
     }
   }), /*#__PURE__*/React.createElement(FaixaPrazoLote, {
     lote: lote
-  }), lote.arquivado && /*#__PURE__*/React.createElement("div", {
+  }), aoEditar && entradaEditavel(lote, usuario) ? /*#__PURE__*/React.createElement("div", {
+    className: "faixa-edicao-entrada"
+  }, /*#__PURE__*/React.createElement("span", null, "\u270F\uFE0F Entrada ainda sem assinatura do cliente: pe\xE7as e cliente podem ser alterados."), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn secundario pequeno",
+    onClick: aoEditar
+  }, "Alterar entrada")) : lote.assinaturaEntrada && !lote.arquivado ? /*#__PURE__*/React.createElement("div", {
+    className: "faixa-edicao-entrada travada"
+  }, "\uD83D\uDD12 Entrada assinada pelo cliente: pe\xE7as, quantidades e cliente n\xE3o podem mais ser alterados.") : null, lote.arquivado && /*#__PURE__*/React.createElement("div", {
     style: {
       background: 'var(--fundo)',
       border: '1px solid var(--borda)',
