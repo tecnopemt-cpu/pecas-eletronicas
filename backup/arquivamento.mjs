@@ -2,11 +2,10 @@
 // Roda fora do site, com a conta própria das rotinas (a mesma do backup), várias vezes ao dia — funciona
 // mesmo sem ninguém com o sistema aberto.
 //
-// Regra (a MESMA das telas: as funções são lidas do próprio index.html):
-//  - conjunto = a entrada + TODOS os orçamentos com o mesmo loteId (cópias/divisões incluídas);
-//  - arquiva o conjunto inteiro só quando a entrada está concluída e TODOS os orçamentos estão em Concluído,
-//    com a data de faturamento oficial ANTES do período de apuração de comissão atual (calendário da Comissão);
-//  - se qualquer item não atende, nada do conjunto é arquivado;
+// Regra (a MESMA das telas: as funções são lidas do próprio index.html — avaliarArquivamentoConjunto):
+//  - cada ORÇAMENTO é arquivado sozinho quando está em Concluído, tem assinatura de saída, a entrada dele tem
+//    assinatura de entrada e foi faturado ANTES do período de apuração atual (sem valor: não espera o período);
+//  - a ENTRADA é arquivada quando está concluída, assinada e todos os orçamentos dela estão arquivados;
 //  - entrada arquivada por esta rotina volta para a área ativa se algum orçamento dela voltar a ficar ativo.
 // Arquivar NÃO apaga nada: só marca arquivado:true com data, motivo e quem (a rotina). Status, faturamento,
 // fotos, assinaturas e histórico ficam como estão. Cada conjunto é gravado num único commit atômico, com a
@@ -17,7 +16,7 @@ import { configFirebase, clienteFirestore } from './firestore-rest.mjs';
 import { tipado, gravarMonitoramento } from './medir-banco.mjs';
 import { carregarRegrasDoSite } from './regras-do-site.mjs';
 
-export const FUNCOES = ['avaliarArquivamentoConjunto', 'arqDiaFaturamento', 'arqDiaBr', 'periodoAtualNoCalendario', 'periodoDaDataNoCalendario', 'montarCalendario', 'periodoSeguintePorCorte', 'periodoAnteriorPorCorte', 'diaDeCorteDe', 'nomePeriodoAuto', 'somarDias', 'diasEntre', 'dataDeCorteNoMes', 'formatarDataInput', 'chaveDia', 'dataDe', 'loteTotalmenteOrcado', 'loteTotalmenteClassificado'];
+export const FUNCOES = ['avaliarArquivamentoConjunto', 'arqOrcamentoSemValor', 'arqDiaFaturamento', 'arqDiaBr', 'periodoAtualNoCalendario', 'periodoDaDataNoCalendario', 'montarCalendario', 'periodoSeguintePorCorte', 'periodoAnteriorPorCorte', 'diaDeCorteDe', 'nomePeriodoAuto', 'somarDias', 'diasEntre', 'dataDeCorteNoMes', 'formatarDataInput', 'chaveDia', 'dataDe', 'loteTotalmenteOrcado', 'loteTotalmenteClassificado'];
 export const CONSTANTES = ['MESES_CURTOS', 'PERIODO_MIN_DIAS', 'ARQ_AUTO_POR', 'ARQ_AUTO_MOTIVO'];
 const log = m => console.log(m);
 export const diaBr = d => new Date(d).toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
@@ -46,15 +45,14 @@ export function planejar(grupos, calendario, regras, agora = new Date()) {
   for (const g of grupos) {
     const r = regras.avaliarArquivamentoConjunto(g.lote, g.orcamentos, calendario, hoje);
     if (r.arquivar) {
-      plano.arquivar.push({ chave: g.chave, lote: g.lote && !g.lote.arquivado ? g.lote : null, orcamentos: g.orcamentos.filter(o => !o.arquivado), periodo: r.periodo });
-      continue;
+      plano.arquivar.push({ chave: g.chave, lote: r.arquivarLote ? g.lote : null, orcamentos: g.orcamentos.filter(o => r.orcamentosArquivar.includes(o.id)), periodo: r.periodo });
     }
-    const ativos = g.orcamentos.filter(o => !o.arquivado);
+    const ativos = g.orcamentos.filter(o => !o.arquivado && !r.orcamentosArquivar.includes(o.id));
     if (g.lote && g.lote.arquivado && g.lote.arquivamentoAutomatico === true && ativos.length) {
       plano.reativar.push({ chave: g.chave, lote: g.lote, orcamentos: ativos });
       continue;
     }
-    if ((g.lote && !g.lote.arquivado) || ativos.length) {
+    if ((g.lote && !g.lote.arquivado && !r.arquivarLote) || ativos.length) {
       plano.pendentes++;
       // tipos de pendência (sem números nem nomes) para o resumo
       r.pendencias.forEach(p => { const tipo = p.replace(/^[^:]*:\s*/, '').replace(/\(.*$|\d.*$/, '').trim(); plano.motivosPendencia[tipo] = (plano.motivosPendencia[tipo] || 0) + 1; });
@@ -79,7 +77,7 @@ export function escritasArquivar(item, nomeDoc, regras, agora = new Date()) {
     w.push({
       update: { name: nomeDoc('orcamentos', o.id), fields: Object.fromEntries(Object.entries(campos).map(([k, v]) => [k, tipado(v)])) },
       updateMask: { fieldPaths: Object.keys(campos) },
-      updateTransforms: [{ fieldPath: 'atualizadoEm', setToServerValue: 'REQUEST_TIME' }, { fieldPath: 'historico', appendMissingElements: { values: [tipado({ data: quando, usuario: regras.ARQ_AUTO_POR, usuarioId: '', tipo: 'arquivo', texto: `arquivado automaticamente junto com ${item.lote || o.loteId ? 'a entrada e os demais orçamentos vinculados' : 'o próprio conjunto'} — ${regras.ARQ_AUTO_MOTIVO}`, id: `auto-${o.id}-${agora.getTime().toString(36)}` })] } }],
+      updateTransforms: [{ fieldPath: 'atualizadoEm', setToServerValue: 'REQUEST_TIME' }, { fieldPath: 'historico', appendMissingElements: { values: [tipado({ data: quando, usuario: regras.ARQ_AUTO_POR, usuarioId: '', tipo: 'arquivo', texto: `arquivado automaticamente (concluído, assinado na entrada e na saída${(Number(o.total) || 0) > 0 ? ', faturado antes do período de apuração atual' : ', sem valor a faturar'})${item.lote ? ' — a entrada foi arquivada junto' : ''} — ${regras.ARQ_AUTO_MOTIVO}`, id: `auto-${o.id}-${agora.getTime().toString(36)}` })] } }],
       currentDocument: { updateTime: o.updateTime }
     });
   }
@@ -88,7 +86,7 @@ export function escritasArquivar(item, nomeDoc, regras, agora = new Date()) {
     w.push({
       update: { name: nomeDoc('lotes', item.lote.id), fields: Object.fromEntries(Object.entries(campos).map(([k, v]) => [k, tipado(v)])) },
       updateMask: { fieldPaths: Object.keys(campos) },
-      updateTransforms: [{ fieldPath: 'atualizadoEm', setToServerValue: 'REQUEST_TIME' }, { fieldPath: 'historicoArquivamento', appendMissingElements: { values: [tipado({ data: quando, acao: 'arquivada', por: regras.ARQ_AUTO_POR, motivo: `${regras.ARQ_AUTO_MOTIVO} (${nOrc} orçamento(s) arquivado(s) junto)` })] } }],
+      updateTransforms: [{ fieldPath: 'atualizadoEm', setToServerValue: 'REQUEST_TIME' }, { fieldPath: 'historicoArquivamento', appendMissingElements: { values: [tipado({ data: quando, acao: 'arquivada', por: regras.ARQ_AUTO_POR, motivo: `Entrada concluída e assinada, com todos os orçamentos arquivados${nOrc ? ` (${nOrc} arquivado(s) junto agora)` : ''}` })] } }],
       currentDocument: { updateTime: item.lote.updateTime }
     });
   }

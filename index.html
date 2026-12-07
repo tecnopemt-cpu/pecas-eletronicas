@@ -26648,7 +26648,7 @@ function AvisoArquivamentoAutomatico({
   }, []);
   return /*#__PURE__*/React.createElement("div", {
     className: "arq-aviso"
-  }, /*#__PURE__*/React.createElement("strong", null, "Arquivamento automático"), /*#__PURE__*/React.createElement("span", null, "A entrada e todos os orçamentos dela são arquivados juntos quando tudo está concluído e faturado antes do período de apuração de comissão atual. Nada é apagado: abra o cartão para ver tudo, inclusive os orçamentos vinculados."), ultima && /*#__PURE__*/React.createElement("span", {
+  }, /*#__PURE__*/React.createElement("strong", null, "Arquivamento automático"), /*#__PURE__*/React.createElement("span", null, "Cada orçamento é arquivado sozinho quando está concluído, com as assinaturas de entrada e de saída, e faturado antes do período de apuração de comissão atual (orçamento sem valor — só garantia ou sem conserto — não espera o período). A entrada é arquivada quando ela e todos os orçamentos dela estão concluídos e arquivados. Nada é apagado: abra o cartão para ver tudo."), ultima && /*#__PURE__*/React.createElement("span", {
     className: "arq-ultima"
   }, "Última verificação: ", quandoBrasilia(ultima.executadoEm), " · período atual ", arqDiaBr(ultima.periodo?.inicio), " a ", arqDiaBr(ultima.periodo?.fim), " · ", ultima.entradas || 0, " entrada(s) e ", ultima.orcamentos || 0, " orçamento(s) arquivados nessa execução"));
 }
@@ -27185,7 +27185,7 @@ function periodoAtualNoCalendario(cal, hoje) {
 // divisões de peças em teste incluídas); orçamento sem entrada forma um conjunto sozinho.
 // Ou o conjunto inteiro é arquivado, ou nada. O período é o da Comissão (mesmo calendário, mesmas datas).
 const ARQ_AUTO_POR = 'Arquivamento automático';
-const ARQ_AUTO_MOTIVO = 'Entrada e todos os orçamentos vinculados concluídos, com a data de faturamento anterior ao período de apuração de comissão atual.';
+const ARQ_AUTO_MOTIVO = 'Concluído, com assinatura de entrada e de saída; com valor, faturado antes do período de apuração de comissão atual.';
 // Só a data de faturamento OFICIAL (campo próprio do orçamento) — nunca criação, conclusão ou observação.
 function arqDiaFaturamento(o) {
   const d = dataDe(o && o.dataFaturamento);
@@ -27194,35 +27194,58 @@ function arqDiaFaturamento(o) {
 function arqDiaBr(dia) {
   return dia ? dia.split('-').reverse().join('/') : '-';
 }
+// Regra do arquivamento automático (a mesma nas telas e na rotina do GitHub). Cada ORÇAMENTO é arquivado sozinho,
+// sem esperar os outros da entrada, quando:
+//  - está em Concluído;
+//  - tem a assinatura de SAÍDA (entrega) e a entrada dele tem a assinatura de ENTRADA;
+//  - com valor: faturado ANTES do período de apuração de comissão atual (não mexe no período em apuração);
+//  - sem valor (só garantia / sem conserto — cartão de retorno ao cliente, sem faturamento): já pode arquivar;
+//  - não foi reaberto no período atual.
+// A ENTRADA é arquivada quando está concluída (todas as peças classificadas e orçadas), tem a assinatura de entrada
+// e todos os orçamentos dela estão (ou ficam agora) arquivados. Arquivar não apaga nada.
+function arqOrcamentoSemValor(o) {
+  return !(Number(o && o.total) > 0);
+}
 function avaliarArquivamentoConjunto(lote, orcamentos, cal, hojeStr) {
   const per = periodoAtualNoCalendario(cal, hojeStr);
   const pend = [];
   const orcs = orcamentos || [];
-  if (lote) {
-    const n = `Entrada #${lote.numero || lote.id}`;
-    if (lote.status !== 'Concluído' || !loteTotalmenteOrcado(lote.itens)) pend.push(`${n}: ainda não concluída (há peças sem classificação ou sem orçamento)`);
-    if (!orcs.length) pend.push(`${n}: nenhum orçamento vinculado`);
-    if (!lote.arquivado && lote.arquivamentoReabertoEm && lote.arquivamentoReabertoEm >= per.inicioStr) pend.push(`${n}: reaberta no período atual`);
-  }
+  const entradaAssinada = !!(lote && lote.assinaturaEntrada);
+  const prontos = [];
   orcs.forEach(o => {
+    if (o.arquivado) return;
     const n = `Orçamento #${o.numero || o.id}`;
-    // arquivado à mão fora de Concluído (ex.: cancelado): já saiu da operação e não tem faturamento
-    if (o.arquivado && o.status !== 'Concluído') return;
+    const p0 = pend.length;
     if (o.status !== 'Concluído') {
       pend.push(`${n}: em andamento (${o.status || 'sem status'})`);
       return;
     }
-    const dia = arqDiaFaturamento(o);
-    if (!dia) {
-      pend.push(`${n}: sem data de faturamento`);
-      return;
+    if (!o.assinaturaEntrega) pend.push(`${n}: sem assinatura de saída (entrega)`);
+    if (!lote) pend.push(`${n}: sem entrada vinculada (sem assinatura de entrada)`);else if (!entradaAssinada) pend.push(`${n}: entrada sem assinatura de entrada`);
+    if (!arqOrcamentoSemValor(o)) {
+      const dia = arqDiaFaturamento(o);
+      if (!dia) pend.push(`${n}: sem data de faturamento`);else if (dia >= per.inicioStr) pend.push(`${n}: faturado em ${arqDiaBr(dia)}, dentro do período de apuração atual (${arqDiaBr(per.inicioStr)} a ${arqDiaBr(per.fimStr)})`);
     }
-    if (dia >= per.inicioStr) pend.push(`${n}: faturado em ${arqDiaBr(dia)}, dentro do período de apuração atual (${arqDiaBr(per.inicioStr)} a ${arqDiaBr(per.fimStr)})`);
-    if (!o.arquivado && o.arquivamentoReabertoEm && o.arquivamentoReabertoEm >= per.inicioStr) pend.push(`${n}: reaberto no período atual`);
+    if (o.arquivamentoReabertoEm && o.arquivamentoReabertoEm >= per.inicioStr) pend.push(`${n}: reaberto no período atual`);
+    if (pend.length === p0) prontos.push(o.id);
   });
-  const ativos = [...(lote && !lote.arquivado ? [lote] : []), ...orcs.filter(o => !o.arquivado)];
+  let arquivarLote = false;
+  if (lote && !lote.arquivado) {
+    const n = `Entrada #${lote.numero || lote.id}`;
+    const p0 = pend.length;
+    if (lote.status !== 'Concluído' || !loteTotalmenteOrcado(lote.itens)) pend.push(`${n}: ainda não concluída (há peças sem classificação ou sem orçamento)`);
+    if (!entradaAssinada) pend.push(`${n}: sem assinatura de entrada`);
+    if (!orcs.length) pend.push(`${n}: nenhum orçamento vinculado`);
+    if (lote.arquivamentoReabertoEm && lote.arquivamentoReabertoEm >= per.inicioStr) pend.push(`${n}: reaberta no período atual`);
+    // todos os orçamentos já arquivados (ou arquivados agora); arquivado à mão fora de Concluído (cancelado) não segura
+    const todosFora = orcs.every(o => o.arquivado || prontos.includes(o.id));
+    if (!todosFora && pend.length === p0) pend.push(`${n}: aguardando os orçamentos dela serem arquivados`);
+    arquivarLote = pend.length === p0 && todosFora;
+  }
   return {
-    arquivar: pend.length === 0 && ativos.length > 0,
+    arquivar: arquivarLote || prontos.length > 0,
+    arquivarLote,
+    orcamentosArquivar: prontos,
     pendencias: pend,
     periodo: {
       inicio: per.inicioStr,
