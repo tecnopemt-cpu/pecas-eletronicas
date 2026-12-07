@@ -162,6 +162,9 @@
   @media (max-width:1000px){.pd-cats{grid-template-columns:1fr;}.pd-resumo{grid-template-columns:repeat(3,1fr);}.pd-resumo-tit,.pd-tendencia{grid-column:1/-1;}.pd-resumo-num{border-left:none;border-top:1px solid var(--borda);}.pd-resumo-num+.pd-resumo-num{border-left:1px solid var(--borda);}.pd-tendencia{clip-path:none;padding-left:18px!important;}}
   @media (max-width:640px){.pd-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}.pd-kpi-valor{font-size:27px;}.pd-titulo h2{font-size:25px;}.pd-cab-acoes{width:100%;}.pd-periodo{flex:1;}.pd-periodo-btn{width:100%;justify-content:space-between;font-size:13px;padding:10px 12px;}.pd-exportar{padding:10px 12px;}.pd-pop{left:0;right:auto;}.pd-bloco{padding:14px 12px;}.pd-legenda{margin-left:0;}.pd-resumo-num strong{font-size:24px;}}
   .notif-clicavel{cursor:pointer;}
+  .kanban-anteriores{display:flex;flex-direction:column;align-items:center;gap:2px;width:100%;margin-top:6px;padding:10px;border:1px dashed var(--borda);border-radius:10px;background:transparent;color:var(--texto);font-weight:700;font-size:13px;cursor:pointer;}
+  .kanban-anteriores small{font-weight:400;font-size:11px;color:var(--texto-fraco);}
+  .kanban-anteriores:hover{background:var(--fundo);}
   .aviso-vivo-pilha{position:fixed;top:14px;right:14px;z-index:9000;display:flex;flex-direction:column;gap:10px;width:360px;max-width:calc(100vw - 28px);}
   .aviso-vivo{position:relative;display:flex;gap:12px;background:#fff;color:var(--texto);border:2px solid var(--st-garantia-cor,#EAB308);border-left-width:6px;border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.28);padding:12px 34px 12px 12px;animation:avisoEntra .35s ease-out;}
   .aviso-vivo-icone{font-size:26px;line-height:1;animation:avisoSino 1s ease-in-out 2;}
@@ -25373,6 +25376,17 @@ function AbaOrcamentos({
   const [testeParaConfirmar, setTesteParaConfirmar] = useState(null);
   const [funcionarios] = useColecao('funcionarios');
   const notifColunas = useNotifColunasOrc();
+  // Coluna Concluído: mostra os faturados no período de apuração atual (e os sem data de faturamento);
+  // os de períodos anteriores que ainda não foram arquivados (a entrada deles não fechou) ficam recolhidos.
+  const calOrc = useCalendarioPeriodos();
+  const inicioPeriodoOrc = useMemo(() => {
+    try {
+      return periodoAtualNoCalendario(calOrc.calendario).inicioStr;
+    } catch (e) {
+      return null;
+    }
+  }, [calOrc.calendario]);
+  const [verConcluidosAnteriores, setVerConcluidosAnteriores] = useState(false);
   // aberto a partir de uma notificação (🔔 → "Novo cartão em ...")
   const [pedidoAbrir, setPedidoAbrir] = useState(() => window.__tpAbrirOrcamento || null);
   useEffect(() => {
@@ -25711,9 +25725,17 @@ function AbaOrcamentos({
     }
   }, STATUS_ORCAMENTO.filter(status => colunaPermitida(usuario, status)).map(status => {
     const colunaLiberacao = status === STATUS_LIBERACAO_FATURAR;
-    const todosDoStatus = orcamentosFiltrados.filter(o => o.status === status);
+    const doStatus = orcamentosFiltrados.filter(o => o.status === status);
+    // em Concluído: separa os anteriores ao período atual (na busca, mostra tudo)
+    const colunaConcluido = status === 'Concluído' && !!inicioPeriodoOrc && !buscaLower;
+    const ehAnterior = o => {
+      const d = arqDiaFaturamento(o);
+      return !!d && d < inicioPeriodoOrc;
+    };
+    const concluidosAnteriores = colunaConcluido ? doStatus.filter(ehAnterior) : [];
+    const todosDoStatus = colunaConcluido ? doStatus.filter(o => !ehAnterior(o)) : doStatus;
     const qtdLiberados = colunaLiberacao ? todosDoStatus.filter(o => o.liberadoFaturar).length : 0;
-    const itensDoStatus = ordenarColunaKanban(colunaLiberacao && filtroLiberacao !== 'todos' ? todosDoStatus.filter(o => filtroLiberacao === 'liberados' ? !!o.liberadoFaturar : !o.liberadoFaturar) : todosDoStatus);
+    const itensDoStatus = [...ordenarColunaKanban(colunaLiberacao && filtroLiberacao !== 'todos' ? todosDoStatus.filter(o => filtroLiberacao === 'liberados' ? !!o.liberadoFaturar : !o.liberadoFaturar) : todosDoStatus), ...(verConcluidosAnteriores ? ordenarColunaKanban(concluidosAnteriores) : [])];
     return /*#__PURE__*/React.createElement("div", {
       key: status,
       "data-coluna": status,
@@ -25764,7 +25786,8 @@ function AbaOrcamentos({
         borderRadius: 20,
         padding: '1px 9px',
         fontWeight: 700
-      }
+      },
+      title: colunaConcluido ? `${todosDoStatus.length} faturado(s) no período atual (desde ${arqDiaBr(inicioPeriodoOrc)})${concluidosAnteriores.length ? ` · ${concluidosAnteriores.length} de períodos anteriores recolhido(s)` : ''}` : undefined
     }, todosDoStatus.length))), colunaLiberacao && /*#__PURE__*/React.createElement("div", {
       className: "filtro-liberacao",
       role: "group",
@@ -26026,7 +26049,13 @@ function AbaOrcamentos({
         padding: '12px 4px',
         textAlign: 'center'
       }
-    }, carregando ? 'Carregando...' : 'Nenhum orçamento aqui.')));
+    }, carregando ? 'Carregando...' : 'Nenhum orçamento aqui.'), concluidosAnteriores.length > 0 && !arrastar.drag && /*#__PURE__*/React.createElement("button", {
+      type: "button",
+      className: "kanban-anteriores",
+      "aria-expanded": verConcluidosAnteriores,
+      onClick: () => setVerConcluidosAnteriores(v => !v),
+      title: "Faturados antes do período de apuração atual. Saem do quadro sozinhos (arquivamento automático) quando a entrada e todos os orçamentos dela estiverem concluídos."
+    }, verConcluidosAnteriores ? `▴ Esconder anteriores ao período (${concluidosAnteriores.length})` : `▾ Anteriores ao período (${concluidosAnteriores.length})`, /*#__PURE__*/React.createElement("small", null, "faturados antes de ", arqDiaBr(inicioPeriodoOrc), " \xB7 aguardando a entrada fechar para arquivar"))));
   })), conferirDatasAberto && /*#__PURE__*/React.createElement(ModalConferirDatasFaturamento, {
     orcamentos: orcamentos,
     usuario: usuario,
