@@ -20,3 +20,9 @@ const difs = Object.entries(soma).filter(([id, v]) => O[id] && O[id].comissaoTot
 console.log(`Orçamentos com "comissão total" diferente da soma dos lançamentos: ${difs.length}`);
 const orfaos = C.filter(c => !O[c.orcamentoId]).length;
 console.log(`Lançamentos de orçamento que não existe mais: ${orfaos}`);
+// mesmo número de orçamento em mais de um cartão com comissão (cartão repetido gera comissão duas vezes)
+const porNumero = {};
+Object.values(O).forEach(o => { if (soma[o.id] > 0) (porNumero[String(o.numero || '').trim()] = porNumero[String(o.numero || '').trim()] || []).push(o); });
+const rep = Object.entries(porNumero).filter(([n, v]) => n && v.length > 1);
+console.log(`Números de orçamento repetidos em cartões COM comissão: ${rep.length}`);
+rep.slice(0, 40).forEach(([n, v]) => console.log(`  #${n}: ${v.length} cartões · ${v.map(o => `${o.status}${o.arquivado ? ' (arquivado)' : ''}, total ${(Number(o.total) || 0).toFixed(2)}, lote ${o.loteId ? 'sim' : 'não'}`).join(' | ')}`));
