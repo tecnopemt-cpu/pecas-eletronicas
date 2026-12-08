@@ -26189,7 +26189,9 @@ function AbaOrcamentos({
           marginTop: 9
         }
       }, /*#__PURE__*/React.createElement(BlocoAssinatura, {
-        tipo: "teste",
+        // se o cliente já assinou a ENTREGA (ex.: link gerado em Rota e o cartão voltou para Teste), mostra essa
+        // assinatura em vez de pedir foto e assinatura de novo
+        tipo: !o.assinaturaTeste && o.assinaturaEntrega ? "entrega" : "teste",
         documento: o,
         cliente: clientePorIdKanban(clientes, o.clienteId),
         colecao: "orcamentos",
