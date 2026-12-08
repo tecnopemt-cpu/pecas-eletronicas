@@ -1,0 +1,22 @@
+# Diagnóstico de um orçamento (só leitura): quais assinaturas/fotos existem. Só nomes de campos e datas.
+name: Diagnóstico de orçamento
+on:
+  workflow_dispatch:
+    inputs:
+      numero:
+        description: Número do orçamento
+        required: true
+jobs:
+  diagnostico:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Diagnóstico
+        env:
+          FIREBASE_EMAIL: ${{ secrets.BACKUP_EMAIL }}
+          FIREBASE_SENHA: ${{ secrets.BACKUP_SENHA }}
+          NUMERO: ${{ inputs.numero }}
+        run: node backup/diagnostico-orcamento.mjs
