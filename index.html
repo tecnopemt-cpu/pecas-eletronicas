@@ -24369,10 +24369,14 @@ function EtiquetasStatusOrcamento({
   const soma = t => (orcamento.itens || []).filter(i => i.tipo === t).reduce((s, i) => s + (Number(i.qtd) || 0), 0);
   const g = soma('garantia'),
     n = soma('naoConsertada');
-  if (!g && !n) return null;
+  const reprovado = testeReprovado(orcamento);
+  if (!g && !n && !reprovado) return null;
   return /*#__PURE__*/React.createElement("div", {
     className: "etq-status-linha"
-  }, g > 0 && /*#__PURE__*/React.createElement(EtiquetaStatusPeca, {
+  }, reprovado && /*#__PURE__*/React.createElement(EtiquetaStatusPeca, {
+    tipo: "naoConsertada",
+    texto: "🔴 Teste reprovado"
+  }), g > 0 && /*#__PURE__*/React.createElement(EtiquetaStatusPeca, {
     tipo: "garantia",
     texto: `🟡 Garantia · ${g}`
   }), n > 0 && /*#__PURE__*/React.createElement(EtiquetaStatusPeca, {
