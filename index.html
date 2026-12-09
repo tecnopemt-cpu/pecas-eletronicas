@@ -23059,7 +23059,8 @@ function LinhaNF({
 function DocumentosFiscaisEntrada({
   lote,
   orcamentos,
-  usuario
+  usuario,
+  aoEditarEntrada
 }) {
   const [editando, setEditando] = useState(false);
   const [valor, setValor] = useState(lote.nfRemessa || '');
@@ -23128,6 +23129,12 @@ function DocumentosFiscaisEntrada({
       type: "button",
       className: "nf-btn-editar",
       onClick: () => {
+        // entrada ainda sem assinatura: abre direto a tela "Alterar entrada" (a NF está lá);
+        // depois de assinada, só a NF pode mudar, então a edição é ali mesmo no bloco
+        if (aoEditarEntrada) {
+          aoEditarEntrada();
+          return;
+        }
         setValor(lote.nfRemessa || '');
         setEditando(true);
       },
@@ -24085,7 +24092,8 @@ function ModalLoteDetalhe({
   }, s)))), /*#__PURE__*/React.createElement(DocumentosFiscaisEntrada, {
     lote: lote,
     orcamentos: orcamentosVinculados,
-    usuario: usuario
+    usuario: usuario,
+    aoEditarEntrada: aoEditar && entradaEditavel(lote, usuario) ? aoEditar : null
   }), /*#__PURE__*/React.createElement("div", {
     style: {
       marginTop: 16,

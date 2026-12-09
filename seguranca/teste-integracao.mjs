@@ -156,6 +156,13 @@ try {
   const led2 = await ler('lotes/LED2');
   passo('NF de remessa: vazia aparece "Não informada"; em entrada assinada é editável e fica registrada', /NF de Remessa:\s*Não informada/.test(txtNFantes) && led2.nfRemessa === 'REM-460' && (led2.historicoAlteracoes || []).some(h => /informou a NF de remessa: REM-460/.test(h.resumo)) && !!led2.assinaturaEntrada && /REM-460/.test(await blocoNF.innerText().catch(() => '')), JSON.stringify({ txtNFantes, nf: led2.nfRemessa }));
   await w.page.keyboard.press('Escape').catch(() => {}); await w.page.locator('.modal-fundo').first().click({ position: { x: 5, y: 5 } }).catch(() => {}); await w.page.waitForTimeout(400);
+  // entrada sem assinatura: o "editar" da NF abre direto a tela "Alterar entrada"
+  await w.page.locator('tr.linha-clicavel', { hasText: '#45' }).locator('td', { hasText: '#45' }).first().click(); await w.page.waitForTimeout(800);
+  await w.page.locator('.modal .nf-bloco .nf-btn-editar').first().click(); await w.page.waitForTimeout(800);
+  const formNF = w.page.locator('form.modal', { hasText: 'Alterar entrada nº 45' });
+  passo('NF de remessa: em entrada sem assinatura, "editar" abre direto a tela Alterar entrada com a NF', await formNF.count() === 1 && await formNF.locator('input[aria-label="Número da NF de remessa"]').inputValue() === 'REM-450');
+  await formNF.locator('button', { hasText: 'Cancelar' }).first().click().catch(() => {}); await w.page.waitForTimeout(400);
+  await w.page.keyboard.press('Escape').catch(() => {}); await w.page.locator('.modal-fundo').first().click({ position: { x: 5, y: 5 } }).catch(() => {}); await w.page.waitForTimeout(400);
   await w.page.locator('.sidebar-item', { hasText: 'Painel' }).first().click(); await w.page.waitForTimeout(1200);
   const kpisPainel = await w.page.locator('.pd-kpi').count();
   await w.page.locator('.pd-modos button', { hasText: 'Semanal' }).click(); await w.page.waitForTimeout(300);
