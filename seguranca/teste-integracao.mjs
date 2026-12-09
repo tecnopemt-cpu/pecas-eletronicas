@@ -141,12 +141,21 @@ try {
   await w.page.locator('tr.linha-clicavel', { hasText: '#45' }).locator('.btn-menu-pontos').click(); await w.page.waitForTimeout(300);
   await w.page.locator('.modal button', { hasText: 'Alterar entrada' }).click(); await w.page.waitForTimeout(500);
   const formEd = w.page.locator('form.modal', { hasText: 'Alterar entrada nº 45' });
-  await formEd.locator('input[type=number]').first().fill('3'); await formEd.locator('button', { hasText: 'Salvar alterações' }).click(); await esperar(1500);
+  await formEd.locator('input[type=number]').first().fill('3'); await formEd.locator('input[aria-label="Número da NF de remessa"]').fill('REM-450'); await formEd.locator('button', { hasText: 'Salvar alterações' }).click(); await esperar(1500);
   const led1 = await ler('lotes/LED1');
   passo('entrada sem assinatura: "Alterar entrada" muda a quantidade e registra a alteração', led1.itens[0].quantidade === 3 && (led1.historicoAlteracoes || []).length === 1 && /1× Placa controladora → 3× Placa controladora/.test(led1.historicoAlteracoes[0].resumo), JSON.stringify(led1.historicoAlteracoes || null));
   await w.page.locator('tr.linha-clicavel', { hasText: '#46' }).locator('.btn-menu-pontos').click(); await w.page.waitForTimeout(300);
   passo('entrada assinada: o menu não oferece "Alterar entrada" e mostra o bloqueio', await w.page.locator('.modal button', { hasText: 'Alterar entrada' }).count() === 0 && await w.page.locator('.modal .menu-acao-bloqueada').count() === 1);
   await w.page.locator('.modal button', { hasText: 'Fechar' }).last().click(); await w.page.waitForTimeout(300);
+  passo('NF de remessa: informada ao alterar a entrada, gravada só na entrada e no registro de alterações', led1.nfRemessa === 'REM-450' && /NF de remessa: REM-450/.test(led1.historicoAlteracoes[0].resumo), JSON.stringify({ nf: led1.nfRemessa }));
+  // entrada já assinada: a NF de remessa continua editável pelo bloco "Documentos fiscais" (não mexe em peças/cliente)
+  await w.page.locator('tr.linha-clicavel', { hasText: '#46' }).locator('td').first().click(); await w.page.waitForTimeout(800);
+  const blocoNF = w.page.locator('.modal .nf-bloco').first();
+  const txtNFantes = await blocoNF.innerText().catch(() => '');
+  await blocoNF.locator('.nf-btn-editar').click(); await blocoNF.locator('input').fill('REM-460'); await blocoNF.locator('button', { hasText: 'Salvar' }).click(); await esperar(1500);
+  const led2 = await ler('lotes/LED2');
+  passo('NF de remessa: vazia aparece "Não informada"; em entrada assinada é editável e fica registrada', /NF de Remessa:\s*Não informada/.test(txtNFantes) && led2.nfRemessa === 'REM-460' && (led2.historicoAlteracoes || []).some(h => /informou a NF de remessa: REM-460/.test(h.resumo)) && !!led2.assinaturaEntrada && /REM-460/.test(await blocoNF.innerText().catch(() => '')), JSON.stringify({ txtNFantes, nf: led2.nfRemessa }));
+  await w.page.keyboard.press('Escape').catch(() => {}); await w.page.locator('.modal-fundo').first().click({ position: { x: 5, y: 5 } }).catch(() => {}); await w.page.waitForTimeout(400);
   await w.page.locator('.sidebar-item', { hasText: 'Painel' }).first().click(); await w.page.waitForTimeout(1200);
   const kpisPainel = await w.page.locator('.pd-kpi').count();
   await w.page.locator('.pd-modos button', { hasText: 'Semanal' }).click(); await w.page.waitForTimeout(300);
@@ -356,12 +365,15 @@ try {
   await cartaoB.getByText('📅', { exact: false }).click(); await B.waitForSelector('form.modal');
   await B.locator('form.modal .orc-desconto select').selectOption('pct');
   await B.locator('form.modal #orc-desconto-valor').fill('10');
+  const txtNForc = await B.locator('form.modal .nf-bloco').innerText().catch(() => '');
+  await B.locator('form.modal input[aria-label="Número da NF de retorno"]').fill('RET-7001');
   const linhaSub = await B.locator('form.modal .orc-subtotais').innerText().catch(() => '');
   await B.locator('form.modal button.btn:not(.secundario)').last().click(); await esperar(3000);
   const rtD = await ler('orcamentos/' + idRT);
   const comD = (await listar('comissoes')).filter(c => c.orcamentoId === idRT).reduce((t, c) => t + (Number(c.valor) || 0), 0);
   passo('desconto: 10% aplicado (subtotal, desconto e total gravados) e mostrado na ficha', rtD.subtotal > 0 && Math.abs(rtD.descontoValor - rtD.subtotal * 0.1) < 0.01 && Math.abs(rtD.total - rtD.subtotal * 0.9) < 0.01 && rtD.desconto && rtD.desconto.tipo === 'pct' && /Subtotal/.test(linhaSub) && /Desconto \(10%\)/.test(linhaSub), JSON.stringify({ s: rtD.subtotal, d: rtD.descontoValor, t: rtD.total, linhaSub }));
   passo('desconto: comissão recalculada sobre o total com desconto e histórico registrado', Math.abs(comD - (Number(rtD.comissaoTotal) || 0)) < 0.01 && (rtD.historico || []).some(h => /alterou o desconto de sem desconto para 10%/.test(h.texto || '')), JSON.stringify({ comD, ct: rtD.comissaoTotal }));
+  passo('NF de retorno: opcional no orçamento, gravada nele, no histórico e no cartão; remessa "Não informada" sem entrada', rtD.nfRetorno === 'RET-7001' && (rtD.historico || []).some(h => /informou a NF de retorno: RET-7001/.test(h.texto || '')) && /NF de Remessa:\s*Não informada/.test(txtNForc) && await ate(async () => /NF retorno: RET-7001/.test(await cartaoB.innerText()), 10000), JSON.stringify({ nf: rtD.nfRetorno, txtNForc }));
   passo('tempo real sem erros de permissão', w.erros.length === 0 && fabio.erros.length === 0, [...w.erros, ...fabio.erros].join(' | '));
   // 9) Desenvolvimento profissional: curso com certificado, resumo montado pelo sistema, funcionário vê o seu
   etapa = 'formação';

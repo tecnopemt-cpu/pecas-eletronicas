@@ -1897,6 +1897,19 @@
     .av-acoes .btn,.av-botoes-rapidos .btn{flex:1 1 100%;}
     .av-linha{flex-wrap:wrap;}
   }
+.nf-bloco{margin-top:12px;padding:10px 12px;border:1px solid var(--borda);border-radius:10px;background:var(--fundo);font-size:13px}
+.nf-bloco-orc{margin:4px 0 12px}
+.nf-titulo{font-weight:700;font-size:13px;margin-bottom:6px}
+.nf-linha{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 4px;padding:2px 0}
+.nf-rotulo{color:var(--texto-fraco)}
+.nf-vazia{font-weight:600;color:var(--texto-fraco);font-style:italic}
+.nf-extra{font-size:11.5px;color:var(--texto-fraco)}
+.nf-btn-editar{background:none;border:none;color:var(--azul,#2563eb);cursor:pointer;font-size:12.5px;padding:4px 6px;min-height:32px}
+.nf-editar{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.nf-editar label{width:100%;margin:0}
+.nf-editar input{flex:1 1 160px;min-width:0;margin:0}
+.nf-historico{margin-top:6px;font-size:11.5px;color:var(--texto-fraco);display:flex;flex-direction:column;gap:2px}
+.nf-cartao{font-size:12px;color:var(--texto-fraco);margin-top:2px}
 </style>
 </head>
 <body>
@@ -23018,6 +23031,122 @@ function AbaLotes({
     aoFechar: () => setClienteParaVer(null)
   }));
 }
+// ---- Documentos fiscais. NF de REMESSA: uma por entrada, guardada SÓ na entrada (lotes.nfRemessa) — os orçamentos
+// leem da entrada pelo loteId (nada de cópia). NF de RETORNO: uma por orçamento (orcamentos.nfRetorno), porque
+// cada orçamento é uma devolução diferente; a entrada mostra a de cada orçamento vinculado.
+function textoNF(v) {
+  const t = String(v || '').trim();
+  return t || 'Não informada';
+}
+function LinhaNF({
+  rotulo,
+  valor,
+  extra
+}) {
+  const t = String(valor || '').trim();
+  return /*#__PURE__*/React.createElement("div", {
+    className: "nf-linha"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "nf-rotulo"
+  }, rotulo, ":"), " ", /*#__PURE__*/React.createElement("strong", {
+    className: t ? '' : 'nf-vazia'
+  }, textoNF(t)), extra ? /*#__PURE__*/React.createElement("span", {
+    className: "nf-extra"
+  }, " ", extra) : null);
+}
+// Na entrada: NF de remessa (editável por quem edita entradas, mesmo depois da assinatura — é só o documento)
+// e a NF de retorno de cada orçamento vinculado.
+function DocumentosFiscaisEntrada({
+  lote,
+  orcamentos,
+  usuario
+}) {
+  const [editando, setEditando] = useState(false);
+  const [valor, setValor] = useState(lote.nfRemessa || '');
+  const [salvando, setSalvando] = useState(false);
+  const pode = podeEditar(usuario, 'lotes') && !lote.arquivado;
+  async function salvar() {
+    const novo = String(valor || '').trim();
+    const antigo = String(lote.nfRemessa || '').trim();
+    if (novo === antigo) {
+      setEditando(false);
+      return;
+    }
+    setSalvando(true);
+    try {
+      await db.collection('lotes').doc(lote.id).update({
+        nfRemessa: novo,
+        historicoAlteracoes: firebase.firestore.FieldValue.arrayUnion({
+          em: new Date().toISOString(),
+          porId: usuario?.id || '',
+          por: usuario?.nome || '',
+          resumo: !antigo ? `informou a NF de remessa: ${novo}` : !novo ? `removeu a NF de remessa (era ${antigo})` : `alterou a NF de remessa de ${antigo} para ${novo}`
+        })
+      });
+      setEditando(false);
+    } catch (err) {
+      console.error(err);
+      alert(`Não consegui salvar a NF de remessa (${err && (err.code || err.message) || 'erro'}).`);
+    }
+    setSalvando(false);
+  }
+  const histNF = (lote.historicoAlteracoes || []).filter(h => /NF de remessa/i.test(h && h.resumo || '')).slice(-3).map(h => ({
+    ...h,
+    resumo: (String(h.resumo).split(' · ').find(p => /NF de remessa/i.test(p)) || h.resumo)
+  }));
+  const vinc = (orcamentos || []).slice().sort((a, b) => String(a.numero).localeCompare(String(b.numero), 'pt-BR', {
+    numeric: true
+  }));
+  return /*#__PURE__*/React.createElement("div", {
+    className: "nf-bloco"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "nf-titulo"
+  }, "\uD83E\uDDFE Documentos fiscais"), editando ? /*#__PURE__*/React.createElement("div", {
+    className: "nf-editar"
+  }, /*#__PURE__*/React.createElement("label", null, "NF de Remessa"), /*#__PURE__*/React.createElement("input", {
+    value: valor,
+    onChange: e => setValor(e.target.value),
+    placeholder: "N\xFAmero da NF de remessa (opcional)",
+    autoFocus: true,
+    "aria-label": "N\xFAmero da NF de remessa"
+  }), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn secundario pequeno",
+    onClick: () => {
+      setValor(lote.nfRemessa || '');
+      setEditando(false);
+    }
+  }, "Cancelar"), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn pequeno",
+    disabled: salvando,
+    onClick: salvar
+  }, salvando ? 'Salvando...' : 'Salvar')) : /*#__PURE__*/React.createElement(LinhaNF, {
+    rotulo: "NF de Remessa",
+    valor: lote.nfRemessa,
+    extra: pode ? /*#__PURE__*/React.createElement("button", {
+      type: "button",
+      className: "nf-btn-editar",
+      onClick: () => {
+        setValor(lote.nfRemessa || '');
+        setEditando(true);
+      },
+      "aria-label": "Editar NF de remessa"
+    }, "\u270F\uFE0F editar") : null
+  }), vinc.length === 0 ? /*#__PURE__*/React.createElement(LinhaNF, {
+    rotulo: "NF de Retorno",
+    valor: "",
+    extra: "(informada no or\xE7amento, quando for gerado)"
+  }) : vinc.map(o => /*#__PURE__*/React.createElement(LinhaNF, {
+    key: o.id,
+    rotulo: vinc.length > 1 ? `NF de Retorno — orçamento #${o.numero}` : `NF de Retorno (orçamento #${o.numero})`,
+    valor: o.nfRetorno
+  })), histNF.length > 0 && /*#__PURE__*/React.createElement("div", {
+    className: "nf-historico"
+  }, histNF.map((h, i) => /*#__PURE__*/React.createElement("div", {
+    key: i
+  }, "\u2022 ", h.por || 'Alguém', " ", h.resumo, h.em ? ` — ${formatData(h.em)}` : ''))));
+}
 // Entrada só pode ser alterada (peças, quantidades, cliente) ANTES de o cliente assinar a entrada.
 function entradaEditavel(l, usuario) {
   return !!l && !l.assinaturaEntrada && !l.arquivado && l.status !== 'Concluído' && podeEditar(usuario, 'lotes');
@@ -23036,6 +23165,7 @@ function ModalNovoLote({
 }) {
   const baseItens = editarLote || origemCopia;
   const [clienteId, setClienteId] = useState(baseItens?.clienteId || '');
+  const [nfRemessa, setNfRemessa] = useState(editarLote?.nfRemessa || '');
   const [itens, setItens] = useState(baseItens?.itens?.length ? baseItens.itens.map((it, idx) => ({
     pecaCatalogoId: it.pecaCatalogoId,
     quantidade: it.quantidade,
@@ -23165,6 +23295,9 @@ function ModalNovoLote({
       if (clienteId !== l.clienteId) resumo.push(`cliente: ${(clientes.find(c => c.id === l.clienteId) || {}).razaoSocial || '-'} → ${(clientes.find(c => c.id === clienteId) || {}).razaoSocial || '-'}`);
       const desc = lista => lista.map(i => `${i.quantidade}× ${i.pecaDescricao || 'peça'}${i.frota ? ` (${i.frota})` : ''}`).join(', ');
       if (desc(origItens) !== desc(novosItens)) resumo.push(`peças: ${desc(origItens)} → ${desc(novosItens)}`);
+      const nfAnt = String(l.nfRemessa || '').trim(),
+        nfNova = String(nfRemessa || '').trim();
+      if (nfAnt !== nfNova) resumo.push(!nfAnt ? `NF de remessa: ${nfNova}` : !nfNova ? `removeu a NF de remessa (era ${nfAnt})` : `NF de remessa: ${nfAnt} → ${nfNova}`);
       if (!resumo.length) {
         aoFechar();
         return;
@@ -23172,6 +23305,7 @@ function ModalNovoLote({
       await ref.update({
         clienteId,
         itens: novosItens,
+        nfRemessa: nfNova,
         historicoAlteracoes: firebase.firestore.FieldValue.arrayUnion({
           em: new Date().toISOString(),
           porId: usuario?.id || '',
@@ -23258,6 +23392,9 @@ function ModalNovoLote({
       itens: itensLote,
       fotos: fotosLote,
       fotosRegistro,
+      ...(String(nfRemessa || '').trim() ? {
+        nfRemessa: String(nfRemessa).trim()
+      } : {}),
       status: 'Em análise',
       // Obrigatório: as telas de Entradas/Orçamentos listam só arquivado == false,
       // e no Firestore um documento SEM o campo não entra nessa consulta.
@@ -23293,6 +23430,20 @@ function ModalNovoLote({
     clientes: clientes,
     value: clienteId,
     onChange: setClienteId
+  }), /*#__PURE__*/React.createElement("label", {
+    style: {
+      marginTop: 12
+    }
+  }, "N\xFAmero da NF de Remessa ", /*#__PURE__*/React.createElement("span", {
+    style: {
+      fontWeight: 400,
+      color: 'var(--texto-fraco)'
+    }
+  }, "(opcional \u2014 nem todo cliente emite)")), /*#__PURE__*/React.createElement("input", {
+    value: nfRemessa,
+    onChange: e => setNfRemessa(e.target.value),
+    placeholder: "Ex.: 12345",
+    "aria-label": "N\xFAmero da NF de remessa"
   }), !editarLote && /*#__PURE__*/React.createElement("label", {
     style: {
       marginTop: 16
@@ -23931,7 +24082,11 @@ function ModalLoteDetalhe({
   }, STATUS_LOTE.map(s => /*#__PURE__*/React.createElement("option", {
     key: s,
     value: s
-  }, s)))), /*#__PURE__*/React.createElement("div", {
+  }, s)))), /*#__PURE__*/React.createElement(DocumentosFiscaisEntrada, {
+    lote: lote,
+    orcamentos: orcamentosVinculados,
+    usuario: usuario
+  }), /*#__PURE__*/React.createElement("div", {
     style: {
       marginTop: 16,
       display: 'flex',
@@ -25556,6 +25711,15 @@ function AbaOrcamentos({
   usuario
 }) {
   const [orcamentos, carregando] = useColecao('orcamentos', 'criadoEm', true);
+  // NF de remessa fica só na entrada: o cartão lê da entrada vinculada (mesma leitura da aba Entradas)
+  const [lotesNF] = useColecao('lotes', 'criadoEm', true);
+  const nfRemessaPorLote = useMemo(() => {
+    const m = {};
+    (lotesNF || []).forEach(l => {
+      if (l.nfRemessa) m[l.id] = String(l.nfRemessa).trim();
+    });
+    return m;
+  }, [lotesNF]);
   // Kanban em lotes: cada coluna desenha os primeiros cartões e o resto conforme a rolagem chega perto
   // (muitos cartões de uma vez deixavam a tela lenta no celular). A contagem e a busca usam todos.
   const [limitesKanban, setLimitesKanban] = useState({});
@@ -25613,10 +25777,11 @@ function AbaOrcamentos({
     if (buscaEhNumerica) {
       // busca só com números: compara número do orçamento e N. pedido por igualdade exata,
       // pra "2" não trazer junto o 12, 20, 21 etc.
-      return String(o.numero || '').toLowerCase() === buscaLower || String(o.numeroPedidoCompras || '').toLowerCase() === buscaLower;
+      return String(o.numero || '').toLowerCase() === buscaLower || String(o.numeroPedidoCompras || '').toLowerCase() === buscaLower || String(o.nfRetorno || '').toLowerCase() === buscaLower || String(nfRemessaPorLote[o.loteId] || '').toLowerCase() === buscaLower;
     }
     if (String(o.numero || '').toLowerCase().includes(buscaLower)) return true;
     if (String(o.numeroPedidoCompras || '').toLowerCase().includes(buscaLower)) return true;
+    if (String(o.nfRetorno || '').toLowerCase().includes(buscaLower) || String(nfRemessaPorLote[o.loteId] || '').toLowerCase().includes(buscaLower)) return true;
     if (nomeCliente(o.clienteId).toLowerCase().includes(buscaLower)) return true;
     if ((o.itens || []).some(i => (i.descricao || '').toLowerCase().includes(buscaLower))) return true;
     return false;
@@ -26070,7 +26235,9 @@ function AbaOrcamentos({
           color: 'var(--texto-fraco)',
           marginTop: 4
         }
-      }, "Pedido: ", o.numeroPedidoCompras), /*#__PURE__*/React.createElement("div", {
+      }, "Pedido: ", o.numeroPedidoCompras), (nfRemessaPorLote[o.loteId] || o.nfRetorno) && /*#__PURE__*/React.createElement("div", {
+        className: "nf-cartao"
+      }, "NF remessa: ", nfRemessaPorLote[o.loteId] || '—', " \xB7 NF retorno: ", String(o.nfRetorno || '').trim() || '—'), /*#__PURE__*/React.createElement("div", {
         style: {
           display: 'flex',
           alignItems: 'center',
@@ -26354,6 +26521,7 @@ function ModalOrcamento({
   const dataFaturamentoInicial = dataFatOriginal ? formatarDataInput(dataFatOriginal) : '';
   const [dataFaturamento, setDataFaturamento] = useState(dataFaturamentoInicial);
   const [numeroPedidoCompras, setNumeroPedidoCompras] = useState(orcamento?.numeroPedidoCompras || '');
+  const [nfRetorno, setNfRetorno] = useState(orcamento?.nfRetorno || '');
   const [observacao, setObservacao] = useState(orcamento?.observacao || '');
   const [itens, setItens] = useState(orcamento?.itens || [{
     descricao: '',
@@ -26419,6 +26587,7 @@ function ModalOrcamento({
         numero,
         clienteId,
         numeroPedidoCompras,
+        nfRetorno: String(nfRetorno || '').trim(),
         observacao,
         itens: itensComTipo,
         total,
@@ -26433,6 +26602,9 @@ function ModalOrcamento({
       const pedAnt = String(orcamento.numeroPedidoCompras || '').trim(),
         pedNovo = String(numeroPedidoCompras || '').trim();
       if (pedAnt !== pedNovo) novosHistoricos.push(!pedAnt ? `incluiu o número do pedido de compra: ${pedNovo}.` : !pedNovo ? `removeu o número do pedido de compra (era ${pedAnt}).` : `alterou o número do pedido de compra de ${pedAnt} para ${pedNovo}.`);
+      const nfrAnt = String(orcamento.nfRetorno || '').trim(),
+        nfrNova = String(nfRetorno || '').trim();
+      if (nfrAnt !== nfrNova) novosHistoricos.push(!nfrAnt ? `informou a NF de retorno: ${nfrNova}.` : !nfrNova ? `removeu a NF de retorno (era ${nfrAnt}).` : `alterou a NF de retorno de ${nfrAnt} para ${nfrNova}.`);
       if (String(orcamento.observacao || '').trim() !== String(observacao || '').trim()) novosHistoricos.push('alterou a observação do orçamento.');
       const normItens = lista => JSON.stringify((lista || []).map(i => [String(i.descricao || ''), Number(i.qtd) || 0, Number(i.valorUnit) || 0, i.tipo || 'consertada']));
       const descontoMudou = textoDesconto(orcamento.desconto) !== textoDesconto(descontoDados);
@@ -26468,7 +26640,7 @@ function ModalOrcamento({
       // campo vazio e campo inexistente contam como iguais; peças comparadas como no histórico
       const igual = (k, a, b) => k === 'itens' ? normItens(a) === normItens(b) : String(a ?? '').trim() === String(b ?? '').trim();
       const conflitos = [];
-      ['numero', 'clienteId', 'numeroPedidoCompras', 'observacao', 'itens'].forEach(k => {
+      ['numero', 'clienteId', 'numeroPedidoCompras', 'nfRetorno', 'observacao', 'itens'].forEach(k => {
         if (igual(k, dados[k], orcamento[k])) {
           delete dados[k];
           if (k === 'itens' && !descontoMudou) ['total', 'subtotal', 'desconto', 'descontoValor'].forEach(c => delete dados[c]);
@@ -26481,6 +26653,7 @@ function ModalOrcamento({
           numero: 'número',
           clienteId: 'cliente',
           numeroPedidoCompras: 'pedido de compra',
+          nfRetorno: 'NF de retorno',
           observacao: 'observação',
           itens: 'peças/valores'
         };
@@ -26522,6 +26695,7 @@ function ModalOrcamento({
         criadoEm: diaOrc === hojeStr ? firebase.firestore.FieldValue.serverTimestamp() : firebase.firestore.Timestamp.fromDate(new Date(diaOrc + 'T12:00:00')),
         historico: [registroHistoricoOrc(usuario, `criou o orçamento (data do orçamento ${formatarDataBr(diaOrc)}).`, 'criacao')]
       };
+      if (String(nfRetorno || '').trim()) dados.nfRetorno = String(nfRetorno).trim();
       // o orçamento e os lançamentos vão juntos (tudo ou nada). O código do novo orçamento é escolhido
       // ao abrir a ficha: repetir o clique ou reenviar depois de uma falha grava o MESMO orçamento.
       if (!novoOrcRef.current) novoOrcRef.current = db.collection('orcamentos').doc();
@@ -26677,7 +26851,29 @@ function ModalOrcamento({
     value: numeroPedidoCompras,
     onChange: e => setNumeroPedidoCompras(e.target.value),
     placeholder: "Número do pedido de compras do cliente"
-  }), /*#__PURE__*/React.createElement("label", null, "Observação"), /*#__PURE__*/React.createElement("textarea", {
+  }), /*#__PURE__*/React.createElement("div", {
+    className: "nf-bloco nf-bloco-orc"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "nf-titulo"
+  }, "\uD83E\uDDFE Documentos fiscais"), /*#__PURE__*/React.createElement(LinhaNF, {
+    rotulo: "NF de Remessa",
+    valor: loteOrigem?.nfRemessa,
+    extra: orcamento?.loteId ? loteOrigem ? `(da entrada #${loteOrigem.numero || '-'} — corrija pela entrada)` : '' : '(orçamento sem entrada vinculada)'
+  }), /*#__PURE__*/React.createElement("label", {
+    style: {
+      marginTop: 8
+    }
+  }, "N\xFAmero da NF de Retorno ", /*#__PURE__*/React.createElement("span", {
+    style: {
+      fontWeight: 400,
+      color: 'var(--texto-fraco)'
+    }
+  }, "(opcional)")), /*#__PURE__*/React.createElement("input", {
+    value: nfRetorno,
+    onChange: e => setNfRetorno(e.target.value),
+    placeholder: "N\xE3o informada",
+    "aria-label": "N\xFAmero da NF de retorno"
+  })), /*#__PURE__*/React.createElement("label", null, "Observação"), /*#__PURE__*/React.createElement("textarea", {
     rows: "2",
     value: observacao,
     onChange: e => setObservacao(e.target.value)
