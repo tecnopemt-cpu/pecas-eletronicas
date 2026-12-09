@@ -22952,13 +22952,6 @@ function AbaLotes({
     usuario: usuario,
     origemCopia: loteParaCopiar,
     aoFechar: () => setLoteParaCopiar(null)
-  }), loteParaEditar && /*#__PURE__*/React.createElement(ModalNovoLote, {
-    key: 'editar-' + loteParaEditar.id,
-    clientes: clientes,
-    catalogo: catalogo,
-    usuario: usuario,
-    editarLote: loteParaEditar,
-    aoFechar: () => setLoteParaEditarId(null)
   }), loteSelecionado && /*#__PURE__*/React.createElement(ModalLoteDetalhe, {
     lote: loteSelecionado,
     clientes: clientes,
@@ -22967,6 +22960,13 @@ function AbaLotes({
     usuario: usuario,
     aoEditar: () => setLoteParaEditarId(loteSelecionado.id),
     aoFechar: () => setLoteSelecionadoId(null)
+  }), loteParaEditar && /*#__PURE__*/React.createElement(ModalNovoLote, {
+    key: 'editar-' + loteParaEditar.id,
+    clientes: clientes,
+    catalogo: catalogo,
+    usuario: usuario,
+    editarLote: loteParaEditar,
+    aoFechar: () => setLoteParaEditarId(null)
   }), modalArquivadosAberto && /*#__PURE__*/React.createElement(ModalArquivados, {
     usuario: usuario,
     clientes: clientes,

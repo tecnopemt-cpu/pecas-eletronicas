@@ -160,6 +160,9 @@ try {
   await w.page.locator('tr.linha-clicavel', { hasText: '#45' }).locator('td', { hasText: '#45' }).first().click(); await w.page.waitForTimeout(800);
   await w.page.locator('.modal .nf-bloco .nf-btn-editar').first().click(); await w.page.waitForTimeout(800);
   const formNF = w.page.locator('form.modal', { hasText: 'Alterar entrada nº 45' });
+  // a tela de alteração tem que ficar POR CIMA do detalhe: o clique no campo não pode ser bloqueado
+  const formPorCima = await formNF.locator('input[aria-label="Número da NF de remessa"]').click({ timeout: 4000 }).then(() => true).catch(() => false);
+  passo('Alterar entrada: a tela de alteração abre por cima do detalhe da entrada (dá para clicar nos campos)', formPorCima);
   passo('NF de remessa: em entrada sem assinatura, "editar" abre direto a tela Alterar entrada com a NF', await formNF.count() === 1 && await formNF.locator('input[aria-label="Número da NF de remessa"]').inputValue() === 'REM-450');
   await formNF.locator('button', { hasText: 'Cancelar' }).first().click().catch(() => {}); await w.page.waitForTimeout(400);
   for (let i = 0; i < 4 && await w.page.locator('.modal-fundo').count(); i++) { await w.page.locator('.modal-fundo').last().click({ position: { x: 3, y: 3 }, timeout: 3000 }).catch(() => {}); await w.page.waitForTimeout(400); }
