@@ -149,7 +149,7 @@ try {
   await w.page.locator('.modal button', { hasText: 'Fechar' }).last().click(); await w.page.waitForTimeout(300);
   passo('NF de remessa: informada ao alterar a entrada, gravada só na entrada e no registro de alterações', led1.nfRemessa === 'REM-450' && /NF de remessa: REM-450/.test(led1.historicoAlteracoes[0].resumo), JSON.stringify({ nf: led1.nfRemessa }));
   // entrada já assinada: a NF de remessa continua editável pelo bloco "Documentos fiscais" (não mexe em peças/cliente)
-  await w.page.locator('tr.linha-clicavel', { hasText: '#46' }).locator('td').first().click(); await w.page.waitForTimeout(800);
+  await w.page.locator('tr.linha-clicavel', { hasText: '#46' }).locator('td', { hasText: '#46' }).first().click(); await w.page.waitForTimeout(800);
   const blocoNF = w.page.locator('.modal .nf-bloco').first();
   const txtNFantes = await blocoNF.innerText().catch(() => '');
   await blocoNF.locator('.nf-btn-editar').click(); await blocoNF.locator('input').fill('REM-460'); await blocoNF.locator('button', { hasText: 'Salvar' }).click(); await esperar(1500);
