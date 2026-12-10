@@ -384,6 +384,19 @@ try {
   passo('desconto: 10% aplicado (subtotal, desconto e total gravados) e mostrado na ficha', rtD.subtotal > 0 && Math.abs(rtD.descontoValor - rtD.subtotal * 0.1) < 0.01 && Math.abs(rtD.total - rtD.subtotal * 0.9) < 0.01 && rtD.desconto && rtD.desconto.tipo === 'pct' && /Subtotal/.test(linhaSub) && /Desconto \(10%\)/.test(linhaSub), JSON.stringify({ s: rtD.subtotal, d: rtD.descontoValor, t: rtD.total, linhaSub }));
   passo('desconto: comissão recalculada sobre o total com desconto e histórico registrado', Math.abs(comD - (Number(rtD.comissaoTotal) || 0)) < 0.01 && (rtD.historico || []).some(h => /alterou o desconto de sem desconto para 10%/.test(h.texto || '')), JSON.stringify({ comD, ct: rtD.comissaoTotal }));
   passo('NF de retorno: opcional no orçamento, gravada nele, no histórico e no cartão; remessa "Não informada" sem entrada', rtD.nfRetorno === 'RET-7001' && (rtD.historico || []).some(h => /informou a NF de retorno: RET-7001/.test(h.texto || '')) && /NF de Remessa:\s*Não informada/.test(txtNForc) && await ate(async () => /NF retorno: RET-7001/.test(await cartaoB.innerText()), 10000), JSON.stringify({ nf: rtD.nfRetorno, txtNForc }));
+  // registro fotográfico da entrega: até 3 fotos (a 1ª no campo antigo, as outras em fotoEntregaExtras)
+  etapa = 'fotos da entrega';
+  const PNGF = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  const inpFoto = cartaoB.locator('input[data-registro-foto="fotoEntrega"]');
+  for (let n = 1; n <= 3; n++) {
+    await inpFoto.setInputFiles({ name: `entrega${n}.png`, mimeType: 'image/png', buffer: PNGF });
+    await ate(async () => { const d = await ler('orcamentos/' + idRT); return !!d.fotoEntrega && (d.fotoEntregaExtras || []).length === n - 1; }, 15000);
+    await esperar(600);
+  }
+  const rtF = await ler('orcamentos/' + idRT);
+  const txtFotos = await cartaoB.locator('.registro-foto').innerText().catch(() => '');
+  passo('entrega: registra até 3 fotos (1ª no campo antigo + 2 extras), mostra "3 de 3" e esconde o botão de adicionar', !!(rtF.fotoEntrega && rtF.fotoEntrega.imagem) && (rtF.fotoEntregaExtras || []).length === 2 && await cartaoB.locator('.registro-foto-item img').count() === 3 && /3 de 3/.test(txtFotos) && !/Adicionar foto/.test(txtFotos), JSON.stringify({ extras: (rtF.fotoEntregaExtras || []).length, txtFotos }));
+  passo('entrega: cada foto entra no histórico', (rtF.historico || []).filter(h => /registrou a foto \d de 3 das peças finalizadas/.test(h.texto || '')).length === 3);
   passo('tempo real sem erros de permissão', w.erros.length === 0 && fabio.erros.length === 0, [...w.erros, ...fabio.erros].join(' | '));
   // 9) Desenvolvimento profissional: curso com certificado, resumo montado pelo sistema, funcionário vê o seu
   etapa = 'formação';

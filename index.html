@@ -1910,6 +1910,10 @@
 .nf-editar input{flex:1 1 160px;min-width:0;margin:0}
 .nf-historico{margin-top:6px;font-size:11.5px;color:var(--texto-fraco);display:flex;flex-direction:column;gap:2px}
 .nf-cartao{font-size:12px;color:var(--texto-fraco);margin-top:2px}
+.registro-foto-lista{display:flex;gap:8px;flex-wrap:wrap}
+.registro-foto-item{display:flex;flex-direction:column;align-items:center;gap:2px}
+.registro-foto-item img{width:64px;height:64px;object-fit:cover;border-radius:8px;border:1px solid var(--borda)}
+.registro-foto-trocar{background:none;border:none;color:var(--texto-fraco);font-size:11px;cursor:pointer;padding:4px 6px;min-height:28px;text-decoration:underline}
 </style>
 </head>
 <body>
@@ -3740,7 +3744,7 @@ async function gerarPdfEntrega(orcamento, cliente, assinatura) {
   // REGISTRO FOTOGRÁFICO + CONFIRMAÇÃO DA ENTREGA — padrão único de blocos de assinatura
   const celulasEntrega = [];
   // Foto: usuário da EMPRESA que registrou a peça finalizada. Assinatura: CLIENTE que recebeu.
-  if (orcamento.fotoEntrega && orcamento.fotoEntrega.imagem) celulasEntrega.push(celulaFoto('Registro fotográfico', 'Registro visual das peças finalizadas antes da entrega.', [orcamento.fotoEntrega.imagem], [orcamento.fotoEntrega]));
+  if (orcamento.fotoEntrega && orcamento.fotoEntrega.imagem) celulasEntrega.push(celulaFoto('Registro fotográfico', 'Registro visual das peças finalizadas antes da entrega.', fotosDoRegistro(orcamento, 'fotoEntrega').map(f => f.imagem), fotosDoRegistro(orcamento, 'fotoEntrega')));
   celulasEntrega.push(celulaConfirmacao('Confirmação da entrega', camposAssinante(assinatura, 'Responsável pelo recebimento'), assinatura.imagem));
   y = await desenharGradeConfirmacoes(doc, celulasEntrega, {
     y,
@@ -3879,7 +3883,7 @@ async function gerarPdfEntregaTeste(orcamento, cliente, assinatura) {
   y += 12;
   // REGISTRO FOTOGRÁFICO + CONFIRMAÇÃO DA ENTREGA PARA TESTE — mesmo padrão dos demais documentos
   const celulasTeste = [];
-  if (orcamento.fotoTeste && orcamento.fotoTeste.imagem) celulasTeste.push(celulaFoto('Registro fotográfico', 'Registro visual da peça entregue para teste.', [orcamento.fotoTeste.imagem], [orcamento.fotoTeste]));
+  if (orcamento.fotoTeste && orcamento.fotoTeste.imagem) celulasTeste.push(celulaFoto('Registro fotográfico', 'Registro visual da peça entregue para teste.', fotosDoRegistro(orcamento, 'fotoTeste').map(f => f.imagem), fotosDoRegistro(orcamento, 'fotoTeste')));
   celulasTeste.push(celulaConfirmacao('Confirmação da entrega para teste', [{
     rotulo: 'Entregue por (Tecnopemt)',
     valor: orcamento.entreguePorTeste || '-'
@@ -4746,6 +4750,13 @@ function formatDataHora(v) {
     minute: '2-digit'
   })}`;
 }
+// Registro fotográfico da entrega/teste: até 3 fotos. A 1ª continua no campo antigo (fotoEntrega/fotoTeste),
+// as outras ficam em <campo>Extras — orçamentos antigos (1 foto) seguem iguais.
+const MAX_FOTOS_REGISTRO = 3;
+function fotosDoRegistro(documento, campo) {
+  if (!documento || !campo) return [];
+  return [documento[campo], ...(Array.isArray(documento[campo + 'Extras']) ? documento[campo + 'Extras'] : [])].filter(f => f && f.imagem).slice(0, MAX_FOTOS_REGISTRO);
+}
 function RegistroFotografico({
   documento,
   usuario,
@@ -4756,29 +4767,67 @@ function RegistroFotografico({
   const [processando, setProcessando] = useState(false);
   const [fotoAmpliada, setFotoAmpliada] = useState(null);
   const inputRef = useRef();
-  const foto = documento[campo];
+  const alvoRef = useRef(null); // posição a trocar (null = adicionar)
+  const fotos = fotosDoRegistro(documento, campo);
+  const foto = fotos[0] || null;
+  function escolher(posicao) {
+    alvoRef.current = posicao;
+    inputRef.current.click();
+  }
   async function capturarFoto(file) {
     if (!file) return;
+    const posicao = alvoRef.current;
+    alvoRef.current = null;
     setProcessando(true);
     try {
-      const dataUrl = await resizeImagem(file);
-      const dados = {
-        [campo]: {
-          imagem: dataUrl,
-          registradoPor: usuario?.nome || '',
-          dataRegistro: firebase.firestore.FieldValue.serverTimestamp()
+      // fotos do registro um pouco mais leves: o orçamento guarda até 3 (entrega) + 3 (teste) no mesmo documento
+      const dataUrl = await resizeImagem(file, 900, 0.55);
+      const agora = new Date();
+      const nova = {
+        imagem: dataUrl,
+        registradoPor: usuario?.nome || '',
+        dataRegistro: firebase.firestore.Timestamp.fromDate(agora)
+      };
+      const atuais = fotosDoRegistro(documento, campo);
+      const lista = atuais.slice();
+      if (posicao != null && posicao < lista.length) lista[posicao] = nova;else {
+        if (lista.length >= MAX_FOTOS_REGISTRO) {
+          alert(`Limite de ${MAX_FOTOS_REGISTRO} fotos.`);
+          setProcessando(false);
+          return;
         }
+        lista.push(nova);
+      }
+      // proteção do limite de tamanho do documento no banco (1 MB)
+      const tamanho = JSON.stringify({
+        ...documento,
+        [campo]: lista[0],
+        [campo + 'Extras']: lista.slice(1)
+      }).length;
+      if (tamanho > 950000) {
+        alert('Essa foto deixaria o orçamento grande demais para o banco. Tente uma foto com menos detalhes ou troque uma das fotos já registradas.');
+        setProcessando(false);
+        return;
+      }
+      const dados = {
+        [campo]: lista[0],
+        [campo + 'Extras']: lista.slice(1)
       };
       if (campo === 'fotoTeste' || campo === 'fotoEntrega') {
-        dados.historico = firebase.firestore.FieldValue.arrayUnion(registroHistoricoOrc(usuario, campo === 'fotoTeste' ? 'registrou a foto da entrega para teste.' : 'registrou a foto das peças finalizadas para a entrega.', 'foto'));
+        const oque = campo === 'fotoTeste' ? 'da entrega para teste' : 'das peças finalizadas para a entrega';
+        const texto = posicao != null && posicao < atuais.length ? `trocou a foto ${posicao + 1} ${oque}.` : `registrou a foto ${lista.length} de ${MAX_FOTOS_REGISTRO} ${oque}.`;
+        dados.historico = firebase.firestore.FieldValue.arrayUnion(registroHistoricoOrc(usuario, texto, 'foto'));
       }
       await db.collection('orcamentos').doc(documento.id).update(dados);
     } catch (err) {
+      console.error(err);
       alert('Não consegui processar essa foto.');
     }
     setProcessando(false);
   }
+  const legendaFoto = f => f.registradoPor ? `Registrada por ${f.registradoPor} · ${formatDataHora(f.dataRegistro)}` : '';
   return /*#__PURE__*/React.createElement("div", {
+    className: "registro-foto",
     style: {
       marginBottom: 12,
       padding: 10,
@@ -4792,71 +4841,72 @@ function RegistroFotografico({
       fontWeight: 700,
       marginBottom: 6
     }
-  }, "📷 ", titulo), !foto ? /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
+  }, "\uD83D\uDCF7 ", titulo, fotos.length > 0 ? /*#__PURE__*/React.createElement("span", {
+    style: {
+      fontWeight: 400,
+      fontSize: 12,
+      color: 'var(--texto-fraco)'
+    }
+  }, " (", fotos.length, " de ", MAX_FOTOS_REGISTRO, ")") : null), !foto ? /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
     style: {
       fontSize: 12,
       color: 'var(--texto-fraco)',
       marginBottom: 10
     }
-  }, legenda), /*#__PURE__*/React.createElement("button", {
+  }, legenda, " Voc\xEA pode registrar at\xE9 ", MAX_FOTOS_REGISTRO, " fotos."), /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn secundario pequeno",
     disabled: processando,
-    onClick: () => inputRef.current.click()
-  }, processando ? 'Carregando...' : 'Registrar foto')) : /*#__PURE__*/React.createElement("div", {
-    style: {
-      display: 'flex',
-      gap: 10,
-      alignItems: 'flex-start'
-    }
+    onClick: () => escolher(null)
+  }, processando ? 'Carregando...' : 'Registrar foto')) : /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
+    className: "registro-foto-lista"
+  }, fotos.map((f, i) => /*#__PURE__*/React.createElement("div", {
+    key: i,
+    className: "registro-foto-item"
   }, /*#__PURE__*/React.createElement("img", {
-    src: foto.imagem,
+    src: f.imagem,
     className: "foto-clicavel",
+    alt: `Foto ${i + 1}`,
     onClick: e => {
       e.stopPropagation();
       setFotoAmpliada({
-        fotos: [{
-          src: foto.imagem,
-          legenda: foto.registradoPor ? `Registrada por ${foto.registradoPor} · ${formatDataHora(foto.dataRegistro)}` : ''
-        }],
-        indice: 0
+        fotos: fotos.map(x => ({
+          src: x.imagem,
+          legenda: legendaFoto(x)
+        })),
+        indice: i
       });
-    },
-    style: {
-      width: 60,
-      height: 60,
-      objectFit: 'cover',
-      borderRadius: 8,
-      border: '1px solid var(--borda)',
-      flexShrink: 0
     }
-  }), /*#__PURE__*/React.createElement("div", {
+  }), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "registro-foto-trocar",
+    disabled: processando,
+    onClick: () => escolher(i),
+    "aria-label": `Trocar a foto ${i + 1}`
+  }, "trocar")))), /*#__PURE__*/React.createElement("div", {
     style: {
       fontSize: 11.5,
       color: 'var(--texto-fraco)',
-      lineHeight: 1.6
+      marginTop: 6
     }
-  }, /*#__PURE__*/React.createElement("div", null, "✓ Registrada em: ", /*#__PURE__*/React.createElement("strong", {
+  }, "\u2713 \xDAltima registrada em ", /*#__PURE__*/React.createElement("strong", {
     style: {
       color: 'var(--texto)'
     }
-  }, formatDataHora(foto.dataRegistro))), foto.registradoPor && /*#__PURE__*/React.createElement("div", null, "Registrada por: ", /*#__PURE__*/React.createElement("strong", {
-    style: {
-      color: 'var(--texto)'
-    }
-  }, foto.registradoPor)), /*#__PURE__*/React.createElement("button", {
+  }, formatDataHora(fotos[fotos.length - 1].dataRegistro)), fotos[fotos.length - 1].registradoPor ? ` por ${fotos[fotos.length - 1].registradoPor}` : ''), fotos.length < MAX_FOTOS_REGISTRO && /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn secundario pequeno",
     style: {
       marginTop: 8
     },
     disabled: processando,
-    onClick: () => inputRef.current.click()
-  }, processando ? 'Carregando...' : 'Tirar outra foto'))), /*#__PURE__*/React.createElement("input", {
+    onClick: () => escolher(null)
+  }, processando ? 'Carregando...' : `+ Adicionar foto (${fotos.length}/${MAX_FOTOS_REGISTRO})`)), /*#__PURE__*/React.createElement("input", {
     ref: inputRef,
     type: "file",
     accept: "image/*",
     capture: "environment",
+    "data-registro-foto": campo,
     style: {
       display: 'none'
     },
@@ -4971,7 +5021,7 @@ function BlocoAssinatura({
         paddingTop: 4,
         borderTop: '1px solid rgba(69,59,60,.12)'
       }
-    }, "📷 Foto registrada por ", documento[campoFoto].registradoPor || '-', " em ", formatDataHora(documento[campoFoto].dataRegistro)), assinatura.ip && /*#__PURE__*/React.createElement("div", {
+    }, "📷 ", fotosDoRegistro(documento, campoFoto).length > 1 ? `${fotosDoRegistro(documento, campoFoto).length} fotos registradas` : 'Foto registrada', " por ", documento[campoFoto].registradoPor || '-', " em ", formatDataHora(documento[campoFoto].dataRegistro)), assinatura.ip && /*#__PURE__*/React.createElement("div", {
       style: {
         fontSize: 11,
         color: 'var(--texto-fraco)'
@@ -25907,10 +25957,16 @@ function AbaOrcamentos({
         ...o.assinaturaTeste,
         origemTeste: true
       };
-      if (o.fotoTeste) dados.fotoEntrega = {
-        ...o.fotoTeste,
-        origemTeste: true
-      };
+      if (o.fotoTeste) {
+        dados.fotoEntrega = {
+          ...o.fotoTeste,
+          origemTeste: true
+        };
+        if (Array.isArray(o.fotoTesteExtras) && o.fotoTesteExtras.length) dados.fotoEntregaExtras = o.fotoTesteExtras.map(f => ({
+          ...f,
+          origemTeste: true
+        }));
+      }
       novosRegistros.push(registroHistoricoOrc(usuario, `considerou a entrega concluída reaproveitando a foto e a assinatura da entrega para teste (${o.assinaturaTeste.nome}).`, 'entrega'));
     }
     if (novosRegistros.length) dados.historico = firebase.firestore.FieldValue.arrayUnion(...novosRegistros);
