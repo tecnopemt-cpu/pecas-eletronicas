@@ -166,6 +166,19 @@ try {
   passo('NF de remessa: em entrada sem assinatura, "editar" abre direto a tela Alterar entrada com a NF', await formNF.count() === 1 && await formNF.locator('input[aria-label="Número da NF de remessa"]').inputValue() === 'REM-450');
   await formNF.locator('button', { hasText: 'Cancelar' }).first().click().catch(() => {}); await w.page.waitForTimeout(400);
   for (let i = 0; i < 4 && await w.page.locator('.modal-fundo').count(); i++) { await w.page.locator('.modal-fundo').last().click({ position: { x: 3, y: 3 }, timeout: 3000 }).catch(() => {}); await w.page.waitForTimeout(400); }
+  // rascunho da nova entrada: fechar sem querer (clique fora) não perde o que foi digitado; dá para excluir sem senha
+  etapa = 'rascunho da entrada';
+  await w.page.locator('button', { hasText: '+ Dar entrada' }).first().click(); await w.page.waitForTimeout(500);
+  await w.page.locator('form.modal input[aria-label="Número da NF de remessa"]').fill('RASC-77'); await w.page.waitForTimeout(900);
+  await w.page.locator('.modal-fundo').last().click({ position: { x: 3, y: 3 } }); await w.page.waitForTimeout(600);
+  const faixaR = w.page.locator('.faixa-rascunho-entrada');
+  const temFaixa = await faixaR.count() === 1 && await w.page.locator('button', { hasText: 'Continuar entrada' }).count() === 1;
+  await faixaR.locator('button', { hasText: 'Continuar' }).click(); await w.page.waitForTimeout(500);
+  const nfRecuperada = await w.page.locator('form.modal input[aria-label="Número da NF de remessa"]').inputValue().catch(() => '');
+  const avisoRec = await w.page.locator('form.modal .aviso-rascunho-entrada').count();
+  passo('rascunho: entrada fechada sem querer fica guardada e volta ao abrir de novo', temFaixa && nfRecuperada === 'RASC-77' && avisoRec === 1, JSON.stringify({ temFaixa, nfRecuperada, avisoRec }));
+  await w.page.locator('form.modal button', { hasText: 'Excluir rascunho' }).click(); await w.page.waitForTimeout(600);
+  passo('rascunho: "Excluir rascunho" descarta sem senha e nada é gravado no banco', await w.page.locator('form.modal').count() === 0 && await faixaR.count() === 0 && await w.page.locator('button', { hasText: '+ Dar entrada' }).count() === 1 && !(await listar('lotes')).some(l => l.nfRemessa === 'RASC-77'));
   await w.page.locator('.sidebar-item', { hasText: 'Painel' }).first().click(); await w.page.waitForTimeout(1200);
   const kpisPainel = await w.page.locator('.pd-kpi').count();
   await w.page.locator('.pd-modos button', { hasText: 'Semanal' }).click(); await w.page.waitForTimeout(300);

@@ -1914,6 +1914,11 @@
 .registro-foto-item{display:flex;flex-direction:column;align-items:center;gap:2px}
 .registro-foto-item img{width:64px;height:64px;object-fit:cover;border-radius:8px;border:1px solid var(--borda)}
 .registro-foto-trocar{background:none;border:none;color:var(--texto-fraco);font-size:11px;cursor:pointer;padding:4px 6px;min-height:28px;text-decoration:underline}
+.aviso-rascunho-entrada{background:var(--laranja-bg);border:1px solid var(--laranja);border-radius:8px;padding:8px 10px;font-size:12.5px;margin-bottom:10px}
+.dica-rascunho-entrada{font-size:11.5px;color:var(--texto-fraco);margin:-4px 0 10px}
+.faixa-rascunho-entrada{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;background:var(--laranja-bg);border:1px solid var(--laranja);border-radius:10px;padding:8px 12px;margin-bottom:12px;font-size:13px}
+.faixa-rascunho-acoes{display:flex;gap:6px}
+.btn.perigo-texto{background:none;border:none;color:var(--vermelho);padding-left:4px;padding-right:4px}
 </style>
 </head>
 <body>
@@ -22765,6 +22770,7 @@ function AbaLotes({
   const [clientes] = useColecao('clientes');
   const [catalogo] = useColecao('catalogoPecas');
   const [modalNovoAberto, setModalNovoAberto] = useState(false);
+  const rascunhoEntrada = useRascunhoEntrada(usuario);
   const [loteSelecionadoId, setLoteSelecionadoId] = useState(null);
   const [filtroStatus, setFiltroStatus] = useState('');
   const [limiteLotes, setLimiteLotes] = useState(LISTA_LOTE);
@@ -22860,10 +22866,28 @@ function AbaLotes({
   }, podeEditar(usuario, 'lotes') && /*#__PURE__*/React.createElement("button", {
     className: "btn",
     onClick: () => setModalNovoAberto(true)
-  }, "+ Dar entrada"), /*#__PURE__*/React.createElement("button", {
+  }, rascunhoEntrada ? "\uD83D\uDCDD Continuar entrada" : "+ Dar entrada"), /*#__PURE__*/React.createElement("button", {
     className: "btn secundario",
     onClick: () => setModalArquivadosAberto(true)
-  }, "📁 Arquivados"))), /*#__PURE__*/React.createElement("div", {
+  }, "📁 Arquivados"))), rascunhoEntrada && podeEditar(usuario, 'lotes') && !modalNovoAberto && /*#__PURE__*/React.createElement("div", {
+    className: "faixa-rascunho-entrada"
+  }, /*#__PURE__*/React.createElement("span", null, "\uD83D\uDCDD Entrada n\xE3o finalizada", (() => {
+    const c = clientes.find(x => x.id === rascunhoEntrada.clienteId);
+    const n = (rascunhoEntrada.itens || []).filter(it => it.pecaCatalogoId).length;
+    return `${c ? ' — ' + c.razaoSocial : ''}${n ? ` · ${n} peça${n > 1 ? 's' : ''}` : ''}${rascunhoEntrada.salvoEm ? ` · ${new Date(rascunhoEntrada.salvoEm).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}` : ''}`;
+  })()), /*#__PURE__*/React.createElement("span", {
+    className: "faixa-rascunho-acoes"
+  }, /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn pequeno",
+    onClick: () => setModalNovoAberto(true)
+  }, "Continuar"), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn secundario pequeno",
+    onClick: () => {
+      if (confirm('Excluir o rascunho desta entrada? O que foi preenchido será descartado (nada foi gravado no sistema).')) apagarRascunhoEntrada(usuario);
+    }
+  }, "Excluir rascunho"))), /*#__PURE__*/React.createElement("div", {
     style: {
       display: 'flex',
       gap: 10,
@@ -23212,6 +23236,61 @@ function entradaEditavel(l, usuario) {
 function qtdClassificadaItem(it) {
   return (Number(it.qtdConsertada) || 0) + (Number(it.qtdGarantia) || 0) + (Number(it.qtdTeste) || 0) + (Number(it.qtdNaoConsertada) || 0);
 }
+// ---- Rascunho da "Nova entrada": fica só NESTE aparelho (por usuário). Se a janela fechar sem querer
+// (clique fora, voltar, recarregar), o que foi digitado continua lá. Some ao dar entrada ou ao excluir o rascunho.
+function chaveRascunhoEntrada(usuario) {
+  return `tp_rascunho_entrada_${usuario?.id || 'anon'}`;
+}
+function lerRascunhoEntrada(usuario) {
+  try {
+    const r = JSON.parse(localStorage.getItem(chaveRascunhoEntrada(usuario)) || 'null');
+    return r && typeof r === 'object' && Array.isArray(r.itens) ? r : null;
+  } catch (e) {
+    return null;
+  }
+}
+function rascunhoEntradaTemConteudo(r) {
+  return !!r && !!(r.clienteId || String(r.nfRemessa || '').trim() || (r.fotos || []).length || (r.itens || []).some(it => it.pecaCatalogoId || String(it.frota || '').trim()));
+}
+function gravarRascunhoEntrada(usuario, r) {
+  const chave = chaveRascunhoEntrada(usuario);
+  try {
+    if (!rascunhoEntradaTemConteudo(r)) localStorage.removeItem(chave);else {
+      try {
+        localStorage.setItem(chave, JSON.stringify(r));
+      } catch (e) {
+        // aparelho sem espaço: guarda pelo menos o que foi digitado (sem as fotos)
+        localStorage.setItem(chave, JSON.stringify({
+          ...r,
+          fotos: [],
+          fotosRegistro: [],
+          semFotos: true
+        }));
+      }
+    }
+  } catch (e) {}
+  window.dispatchEvent(new Event('tp-rascunho-entrada'));
+}
+function apagarRascunhoEntrada(usuario) {
+  try {
+    localStorage.removeItem(chaveRascunhoEntrada(usuario));
+  } catch (e) {}
+  window.dispatchEvent(new Event('tp-rascunho-entrada'));
+}
+function useRascunhoEntrada(usuario) {
+  const [r, setR] = useState(() => lerRascunhoEntrada(usuario));
+  useEffect(() => {
+    const atualizar = () => setR(lerRascunhoEntrada(usuario));
+    atualizar();
+    window.addEventListener('tp-rascunho-entrada', atualizar);
+    window.addEventListener('storage', atualizar);
+    return () => {
+      window.removeEventListener('tp-rascunho-entrada', atualizar);
+      window.removeEventListener('storage', atualizar);
+    };
+  }, [usuario?.id]);
+  return rascunhoEntradaTemConteudo(r) ? r : null;
+}
 function ModalNovoLote({
   clientes,
   catalogo,
@@ -23220,9 +23299,15 @@ function ModalNovoLote({
   usuario,
   aoFechar
 }) {
-  const baseItens = editarLote || origemCopia;
+  // rascunho só na "Nova entrada" (alterar e copiar partem de uma entrada que já existe)
+  const usaRascunho = !editarLote && !origemCopia;
+  const [rascunho] = useState(() => usaRascunho ? lerRascunhoEntrada(usuario) : null);
+  const temRascunho = rascunhoEntradaTemConteudo(rascunho);
+  const [avisoRascunho, setAvisoRascunho] = useState(temRascunho ? rascunho : null);
+  const finalizadoRef = useRef(false);
+  const baseItens = editarLote || origemCopia || (temRascunho ? rascunho : null);
   const [clienteId, setClienteId] = useState(baseItens?.clienteId || '');
-  const [nfRemessa, setNfRemessa] = useState(editarLote?.nfRemessa || '');
+  const [nfRemessa, setNfRemessa] = useState(editarLote?.nfRemessa || (temRascunho ? rascunho.nfRemessa || '' : ''));
   const [itens, setItens] = useState(baseItens?.itens?.length ? baseItens.itens.map((it, idx) => ({
     pecaCatalogoId: it.pecaCatalogoId,
     quantidade: it.quantidade,
@@ -23235,9 +23320,35 @@ function ModalNovoLote({
     quantidade: 1,
     frota: ''
   }]);
-  const [fotosLote, setFotosLote] = useState([]);
+  const [fotosLote, setFotosLote] = useState(temRascunho ? (rascunho.fotos || []).slice(0, 3) : []);
   // Quem registrou cada foto e quando — mesma posição do array fotosLote.
-  const [fotosRegistro, setFotosRegistro] = useState([]);
+  const [fotosRegistro, setFotosRegistro] = useState(temRascunho ? (rascunho.fotosRegistro || []).slice(0, 3) : []);
+  // grava o rascunho a cada mudança (pequena espera para não gravar a cada tecla)
+  useEffect(() => {
+    if (!usaRascunho || finalizadoRef.current) return;
+    const t = setTimeout(() => {
+      if (finalizadoRef.current) return;
+      gravarRascunhoEntrada(usuario, {
+        clienteId,
+        nfRemessa,
+        itens: itens.map(it => ({
+          pecaCatalogoId: it.pecaCatalogoId || '',
+          quantidade: it.quantidade,
+          frota: it.frota || ''
+        })),
+        fotos: fotosLote,
+        fotosRegistro,
+        salvoEm: new Date().toISOString()
+      });
+    }, 400);
+    return () => clearTimeout(t);
+  }, [usaRascunho, clienteId, nfRemessa, itens, fotosLote, fotosRegistro]);
+  function excluirRascunho() {
+    if (!confirm('Excluir o rascunho desta entrada? O que foi preenchido será descartado (nada foi gravado no sistema).')) return;
+    finalizadoRef.current = true;
+    apagarRascunhoEntrada(usuario);
+    aoFechar();
+  }
   const [fotoAmpliadaNova, setFotoAmpliadaNova] = useState(null);
   const [processandoFoto, setProcessandoFoto] = useState(false);
   const [salvando, setSalvando] = useState(false);
@@ -23458,6 +23569,10 @@ function ModalNovoLote({
       arquivado: false,
       criadoEm: firebase.firestore.FieldValue.serverTimestamp()
     });
+    if (usaRascunho) {
+      finalizadoRef.current = true;
+      apagarRascunhoEntrada(usuario);
+    }
     aoFechar();
     } catch (err) {
       console.error(err);
@@ -23481,7 +23596,15 @@ function ModalNovoLote({
     style: {
       marginTop: 0
     }
-  }, editarLote ? `Alterar entrada nº ${editarLote.numero}` : origemCopia ? 'Copiar entrada — nova entrada de peças' : 'Nova entrada de peças'), editarLote && /*#__PURE__*/React.createElement("div", {
+  }, editarLote ? `Alterar entrada nº ${editarLote.numero}` : origemCopia ? 'Copiar entrada — nova entrada de peças' : 'Nova entrada de peças'), avisoRascunho && /*#__PURE__*/React.createElement("div", {
+    className: "aviso-rascunho-entrada"
+  }, "\uD83D\uDCDD Rascunho recuperado", avisoRascunho.salvoEm ? ` (salvo em ${new Date(avisoRascunho.salvoEm).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })})` : '', ": continue de onde parou.", avisoRascunho.semFotos ? ' As fotos não couberam no aparelho — tire de novo.' : '', /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "nf-btn-editar",
+    onClick: () => setAvisoRascunho(null)
+  }, "ok")), usaRascunho && /*#__PURE__*/React.createElement("div", {
+    className: "dica-rascunho-entrada"
+  }, "O que voc\xEA preencher fica guardado como rascunho neste aparelho at\xE9 dar entrada \u2014 se a janela fechar sem querer, \xE9 s\xF3 abrir de novo."), editarLote && /*#__PURE__*/React.createElement("div", {
     className: "aviso-edicao-entrada"
   }, "\u270F\uFE0F Enquanto o cliente n\xE3o assina a entrada, d\xE1 para trocar o cliente, incluir, remover e mudar a quantidade das pe\xE7as. Depois da assinatura, a entrada fica bloqueada para essas altera\xE7\xF5es."), /*#__PURE__*/React.createElement("label", null, "Cliente"), /*#__PURE__*/React.createElement(SeletorCliente, {
     clientes: clientes,
@@ -23641,11 +23764,18 @@ function ModalNovoLote({
       justifyContent: 'flex-end',
       marginTop: 20
     }
-  }, /*#__PURE__*/React.createElement("button", {
+  }, usaRascunho && /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn perigo-texto",
+    style: {
+      marginRight: 'auto'
+    },
+    onClick: excluirRascunho
+  }, "\uD83D\uDDD1 Excluir rascunho"), /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn secundario",
     onClick: aoFechar
-  }, "Cancelar"), /*#__PURE__*/React.createElement("button", {
+  }, usaRascunho ? 'Fechar' : 'Cancelar'), /*#__PURE__*/React.createElement("button", {
     className: "btn",
     disabled: salvando
   }, salvando ? 'Salvando...' : editarLote ? 'Salvar alterações' : 'Dar entrada'))));
