@@ -1,0 +1,17 @@
+# Diagnóstico geral do banco (só leitura): contagens para a análise de melhorias. Sem nomes/valores.
+name: Diagnóstico geral
+on:
+  workflow_dispatch:
+jobs:
+  diagnostico:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Diagnóstico
+        env:
+          FIREBASE_EMAIL: ${{ secrets.BACKUP_EMAIL }}
+          FIREBASE_SENHA: ${{ secrets.BACKUP_SENHA }}
+        run: node backup/diagnostico-geral.mjs
