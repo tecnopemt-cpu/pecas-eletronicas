@@ -76,7 +76,7 @@ const FV = fbCompat.firestore.FieldValue;
 let ok = 0, falhas = 0;
 async function caso(nome, esperado, fn) {
   try { await (esperado ? assertSucceeds(fn()) : assertFails(fn())); ok++; console.log('OK     ' + nome); }
-  catch (e) { falhas++; console.log('FALHOU ' + nome + ' — ' + (e.message || e).split('\n')[0]); console.log(`::error::Regra: ${nome}`); }
+  catch (e) { falhas++; console.log('FALHOU ' + nome + ' — ' + String(e.message || e).replace(/\s+/g, ' ').slice(0, 400)); console.log(`::error::Regra: ${nome}`); }
 }
 const SIM = true, NAO = false;
 // estranhos
