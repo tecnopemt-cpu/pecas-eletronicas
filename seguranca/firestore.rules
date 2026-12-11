@@ -273,12 +273,22 @@ service cloud.firestore {
     // Gestão (Master e administradores) registra, avalia e aprova; administrador não avalia o Master.
     // Funcionário: só as próprias avaliações APROVADAS, as metas liberadas para ele e — se a configuração
     // permitir — os próprios registros ativos. Nada é apagado: correções e remoções ficam no histórico.
-    function gestor() { return administrador(); }
-    // ninguém avalia a si mesmo; administrador não avalia o Master
+    // Responsáveis (avaliacaoConfig/responsaveis.mapa = { idDoResponsavel: [ids] }). Sem mapa: Master e
+    // administradores avaliam todos (como antes). Com mapa: o Master avalia todos; cada responsável
+    // (administrador ou não) só os colaboradores da lista dele.
+    function respPath() { return /databases/$(database)/documents/avaliacaoConfig/responsaveis; }
+    function respCfg() { return exists(respPath()) && get(respPath()).data.get('mapa', {}).size() > 0; }
+    function respLista() { return get(respPath()).data.get('mapa', {}).get(fid(), []); }
+    function gestor() { return administrador() || (ativo() && respCfg() && respLista().size() > 0); }
+    function noEscopo(fidAlvo) { return master() || !respCfg() || fidAlvo in respLista(); }
+    // ninguém avalia a si mesmo; administrador não avalia o Master; com responsáveis, só a própria lista
     function alvoPermitido(fidAlvo) {
       return fidAlvo != fid()
-        && (master() || get(/databases/$(database)/documents/funcionarios/$(fidAlvo)).data.get('perfil', 'funcionario') != 'master');
+        && (master() || (get(/databases/$(database)/documents/funcionarios/$(fidAlvo)).data.get('perfil', 'funcionario') != 'master'
+            && noEscopo(fidAlvo)));
     }
+    // leitura da gestão: os da própria lista (sem mapa: tudo, como antes)
+    function gestorLe(fidAlvo) { return gestor() && noEscopo(fidAlvo); }
     function registrosVisiveis() {
       return exists(/databases/$(database)/documents/avaliacaoConfig/geral)
         && get(/databases/$(database)/documents/avaliacaoConfig/geral).data.get('registrosVisiveisFuncionario', false) == true;
@@ -294,7 +304,7 @@ service cloud.firestore {
     }
     match /avaliacaoRegistros/{id} {
       allow write: if restauracao();
-      allow read: if gestor() || backup()
+      allow read: if gestorLe(resource.data.funcionarioId) || backup()
         || (ativo() && resource.data.funcionarioId == fid() && resource.data.status == 'ativo' && registrosVisiveis());
       allow create: if gestor() && alvoPermitido(request.resource.data.funcionarioId)
         && request.resource.data.registradoPorId == fid()
@@ -313,11 +323,12 @@ service cloud.firestore {
     }
     match /avaliacaoConfig/{id} {
       allow read: if ativo() || backup();
-      allow write: if gestor();
+      // a lista de responsáveis só o Master altera; o resto da configuração, administradores
+      allow write: if id == 'responsaveis' ? master() : administrador();
     }
     match /avaliacoesTrimestrais/{id} {
       allow write: if restauracao();
-      allow read: if gestor() || backup();
+      allow read: if gestorLe(resource.data.funcionarioId) || backup();
       // uma por funcionário e trimestre (id = funcionario_AAAA-Tn), nasce como rascunho
       allow create: if gestor() && alvoPermitido(request.resource.data.funcionarioId)
         && id == request.resource.data.funcionarioId + '_' + request.resource.data.trimestre
@@ -331,6 +342,10 @@ service cloud.firestore {
           // aprovada: só registrar o feedback…
           || (resource.data.status in ['aprovada', 'feedback'] && request.resource.data.status == 'feedback'
               && mudou().hasOnly(['status', 'feedbackEm', 'feedbackPorId', 'feedbackPorNome', 'compromissosFeedback', 'historico']))
+          // …encaminhar ao colaborador (aprovada e travada → liberada; não volta a travar sem reabrir)
+          || (resource.data.status in ['aprovada', 'feedback'] && request.resource.data.status == resource.data.status
+              && resource.data.get('aguardandoEnvio', false) == true && request.resource.data.aguardandoEnvio == false
+              && mudou().hasOnly(['aguardandoEnvio', 'encaminhadaEm', 'encaminhadaPorId', 'encaminhadaPorNome', 'historico']))
           // …ou reabrir para correção guardando a versão aprovada, com justificativa
           || (resource.data.status in ['aprovada', 'feedback'] && request.resource.data.status == 'em_revisao'
               && mudou().hasOnly(['status', 'versoes', 'historico'])
@@ -342,15 +357,17 @@ service cloud.firestore {
     // versão aprovada que o funcionário vê (só existe se a avaliação estiver aprovada)
     match /avaliacoesPublicadas/{id} {
       allow write: if restauracao();
-      allow read: if gestor() || backup() || (ativo() && resource.data.funcionarioId == fid());
+      allow read: if gestorLe(resource.data.funcionarioId) || backup() || (ativo() && resource.data.funcionarioId == fid());
+      // só depois de encaminhada (avaliações antigas, sem o campo, já eram publicadas ao aprovar)
       allow write: if gestor() && alvoPermitido(request.resource.data.funcionarioId)
+        && getAfter(/databases/$(database)/documents/avaliacoesTrimestrais/$(id)).data.get('aguardandoEnvio', false) == false
         && getAfter(/databases/$(database)/documents/avaliacoesTrimestrais/$(id)).data.status in ['aprovada', 'feedback']
         && getAfter(/databases/$(database)/documents/avaliacoesTrimestrais/$(id)).data.funcionarioId == request.resource.data.funcionarioId;
       allow delete: if false;
     }
     match /avaliacaoMetas/{id} {
       allow write: if restauracao();
-      allow read: if gestor() || backup()
+      allow read: if gestorLe(resource.data.funcionarioId) || backup()
         || (ativo() && resource.data.funcionarioId == fid() && resource.data.visivelFuncionario == true);
       allow create: if gestor() && alvoPermitido(request.resource.data.funcionarioId);
       allow update: if gestor() && alvoPermitido(resource.data.funcionarioId)
@@ -385,8 +402,9 @@ service cloud.firestore {
     // (nos próprios cursos) e a gestão (Master e administradores; administrador não mexe nos do Master).
     // Ninguém vê documentos de outro funcionário. Nada é apagado: excluir = marcar como excluído.
     function gestorDe(fidAlvo) {
-      return administrador() && (master() || fidAlvo == fid()
-        || get(/databases/$(database)/documents/funcionarios/$(fidAlvo)).data.get('perfil', 'funcionario') != 'master');
+      return master() || (administrador() && fidAlvo == fid())
+        || (gestor() && get(/databases/$(database)/documents/funcionarios/$(fidAlvo)).data.get('perfil', 'funcionario') != 'master'
+            && noEscopo(fidAlvo));
     }
     function cuidaDe(fidAlvo) { return (ativo() && fidAlvo == fid()) || gestorDe(fidAlvo); }
     function podeVer(fidAlvo) { return backup() || (ativo() && fidAlvo == fid()) || gestorDe(fidAlvo); }

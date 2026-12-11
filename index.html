@@ -1919,6 +1919,14 @@
 .faixa-rascunho-entrada{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;background:var(--laranja-bg);border:1px solid var(--laranja);border-radius:10px;padding:8px 12px;margin-bottom:12px;font-size:13px}
 .faixa-rascunho-acoes{display:flex;gap:6px}
 .btn.perigo-texto{background:none;border:none;color:var(--vermelho);padding-left:4px;padding-right:4px}
+.av-trava{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:10px;background:var(--laranja-bg);color:var(--laranja);font-weight:700;font-size:11.5px}
+.av-enviada{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:10px;background:var(--verde-bg,#e6f4ea);color:var(--verde,#1e7a3c);font-weight:600;font-size:11.5px}
+.av-resp-linha{border:1px solid var(--borda);border-radius:10px;padding:10px;margin-bottom:8px}
+.av-resp-cab{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-weight:700}
+.av-resp-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.av-resp-chip{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--borda);border-radius:14px;padding:4px 10px;font-size:12.5px;cursor:pointer;background:var(--fundo);min-height:32px}
+.av-resp-chip.on{background:var(--laranja-bg);border-color:var(--laranja);font-weight:600}
+.av-responsaveis{border:1px solid var(--borda);border-radius:12px;padding:12px;background:var(--branco,#fff)}
 </style>
 </head>
 <body>
@@ -2855,7 +2863,7 @@ const MODULOS_SISTEMA = [{
 }, { id: 'avaliacoes', nome: 'Avaliação de Desempenho', menu: 'Avaliação', icone: '📝', grupo: 'Pessoas',
   niveis: [['sem_acesso', 'Sem acesso'], ['padrao', 'Acesso conforme o perfil']],
   padrao: () => 'padrao',
-  nota: 'Conforme o perfil: o funcionário vê só as próprias avaliações aprovadas; administradores veem e fazem todas (garantido pelas regras do banco).'
+  nota: 'Conforme o perfil: o funcionário vê só as próprias avaliações depois que o responsável encaminha; quem avalia quem é definido em Avaliação → Configurações → Responsáveis (sem isso, administradores avaliam todos). Garantido pelas regras do banco.'
 }, { id: 'monitoramento', nome: 'Central de Monitoramento', icone: '📡', grupo: 'Sistema',
   padrao: u => ehAdministrador(u) ? 'editar' : 'sem_acesso',
   nota: 'Somente visualizar: vê os painéis. Visualizar e editar: também marca erros como resolvidos e muda os limites dos alertas. Padrão: administradores.'
@@ -6663,11 +6671,56 @@ function avSemAcento(t) {
 function avPrimeiroNome(f) {
   return String(f && f.nome || '').trim().split(/\s+/)[0] || '';
 }
+// ---- Responsáveis pela avaliação (avaliacaoConfig/responsaveis: { mapa: { idDoResponsavel: [ids dos colaboradores] } }).
+// Sem essa configuração: como antes (Master e administradores avaliam todos). Com ela: o Master avalia todos e cada
+// responsável (administrador ou não) só vê e avalia quem está na lista dele. As regras do banco garantem o mesmo.
+let avResponsaveisAtual = null; // null = não configurado
+let avResponsaveisCarregado = false;
+function useAvResponsaveisGlobal(usuario) {
+  const [, setTique] = useState(0);
+  useEffect(() => {
+    if (!usuario || !usuario.id) {
+      avResponsaveisAtual = null;
+      avResponsaveisCarregado = false;
+      return;
+    }
+    avResponsaveisCarregado = false;
+    return db.collection('avaliacaoConfig').doc('responsaveis').onSnapshot(s => {
+      const d = s.exists ? s.data() : null;
+      avResponsaveisAtual = d && d.mapa && typeof d.mapa === 'object' && Object.keys(d.mapa).length ? d.mapa : null;
+      avResponsaveisCarregado = true;
+      setTique(x => x + 1);
+    }, err => {
+      console.error('responsáveis da avaliação', err);
+      avResponsaveisCarregado = true;
+      setTique(x => x + 1);
+    });
+  }, [usuario && usuario.id]);
+}
+function avListaResponsavel(usuario) {
+  const m = avResponsaveisAtual;
+  return m && usuario && Array.isArray(m[usuario.id]) ? m[usuario.id] : [];
+}
 function avEhGestor(usuario) {
-  return ehAdministrador(usuario);
+  if (ehMaster(usuario)) return true;
+  if (!avResponsaveisAtual) return ehAdministrador(usuario);
+  return avListaResponsavel(usuario).length > 0;
 }
 function avPodeAvaliar(usuario, alvo) {
-  return avEhGestor(usuario) && !!alvo && (ehMaster(usuario) || alvo.perfil !== 'master');
+  if (!avEhGestor(usuario) || !alvo) return false;
+  if (ehMaster(usuario)) return true;
+  if (alvo.perfil === 'master') return false;
+  return !avResponsaveisAtual || avListaResponsavel(usuario).includes(alvo.id);
+}
+// filtro das consultas da gestão: quem tem lista de responsáveis só consulta os colaboradores dela
+function avFiltroEscopo(usuario) {
+  if (ehMaster(usuario) || !avResponsaveisAtual) return [];
+  const ids = avListaResponsavel(usuario).slice(0, 30);
+  return [['funcionarioId', 'in', ids.length ? ids : ['-']]];
+}
+// avaliação aprovada mas ainda NÃO encaminhada ao colaborador (avaliações antigas, sem o campo, já foram publicadas)
+function avAguardandoEnvio(a) {
+  return !!a && (a.status === 'aprovada' || a.status === 'feedback') && a.aguardandoEnvio === true;
 }
 function avFuncionariosAvaliaveis(usuario, funcionarios) {
   return (funcionarios || []).filter(f => f.id !== usuario.id && !motivoSemAcesso(f) && avPodeAvaliar(usuario, f)).sort((a, b) => String(a.nome).localeCompare(String(b.nome)));
@@ -8871,12 +8924,13 @@ function AvEditorAvaliacao({
         aprovadaEm: new Date().toISOString(),
         aprovadoPorId: usuario.id,
         aprovadoPorNome: usuario.nome || '-',
-        historico: [...(avaliacao.historico || []), hist('aprovou a avaliação')]
+        // travada: o colaborador só vê depois de "Encaminhar ao colaborador"
+        aguardandoEnvio: true,
+        historico: [...(avaliacao.historico || []), hist('aprovou e travou a avaliação (ainda não encaminhada ao colaborador)')]
       });
-      lote.set(db.collection('avaliacoesPublicadas').doc(avaliacao.id), avPublicacao(aprovado, funcionario, config, metasNovas));
       await lote.commit();
       setAprovando(false);
-      setMsg('✓ Avaliação aprovada e disponível para o funcionário.');
+      setMsg('✓ Avaliação aprovada e travada. O colaborador ainda NÃO vê: baixe o PDF, converse com ele e depois clique em "Encaminhar ao colaborador".');
     } catch (err) {
       console.error(err);
       setErro('Não consegui aprovar. Nada foi alterado.');
@@ -8900,7 +8954,8 @@ function AvEditorAvaliacao({
         compromissosFeedback: feedback.compromissos || '',
         historico: [...(avaliacao.historico || []), hist(`registrou o feedback de ${formatarDataBr(feedback.data)}`)]
       });
-      lote.set(db.collection('avaliacoesPublicadas').doc(avaliacao.id), {
+      // ainda não encaminhada: o feedback vai junto quando encaminhar
+      if (!avAguardandoEnvio(avaliacao)) lote.set(db.collection('avaliacoesPublicadas').doc(avaliacao.id), {
         feedbackEm: feedback.data,
         compromissosFeedback: feedback.compromissos || ''
       }, {
@@ -8912,6 +8967,46 @@ function AvEditorAvaliacao({
     } catch (err) {
       console.error(err);
       setErro('Não consegui registrar o feedback.');
+    }
+    setSalvando(false);
+  }
+  async function encaminhar() {
+    if (!confirm(`Encaminhar a avaliação para ${funcionario ? funcionario.nome : 'o colaborador'}? A partir de agora ele(a) passa a ver esta avaliação.`)) return;
+    setSalvando(true);
+    setErro('');
+    try {
+      const metasNovas = (metas || []).filter(m => m.origemAvaliacaoId === avaliacao.id);
+      const lote = db.batch();
+      const agoraIso = new Date().toISOString();
+      lote.update(ref, {
+        aguardandoEnvio: false,
+        encaminhadaEm: agoraIso,
+        encaminhadaPorId: usuario.id,
+        encaminhadaPorNome: usuario.nome || '-',
+        historico: [...(avaliacao.historico || []), hist('encaminhou a avaliação ao colaborador')]
+      });
+      const pub = avPublicacao(avaliacao, funcionario, config, metasNovas);
+      if (avaliacao.feedbackEm) {
+        pub.feedbackEm = avaliacao.feedbackEm;
+        pub.compromissosFeedback = avaliacao.compromissosFeedback || '';
+      }
+      lote.set(db.collection('avaliacoesPublicadas').doc(avaliacao.id), pub);
+      const idNotif = `aval_${avaliacao.id}_${Date.now()}`.replace(/[^\w-]/g, '_');
+      lote.set(db.collection('notificacoes').doc(idNotif), {
+        funcionarioId: avaliacao.funcionarioId,
+        tipo: 'avaliacao',
+        titulo: 'Sua avaliação de desempenho está disponível',
+        texto: `A avaliação do ${avRotuloTri(avaliacao.trimestre)} foi encaminhada por ${usuario.nome || 'seu responsável'}. Abra em Avaliação → Minha ficha.`,
+        abrirAba: 'avaliacoes',
+        lida: false,
+        criadoEm: firebase.firestore.FieldValue.serverTimestamp()
+      });
+      await lote.commit();
+      enviarPushNotificacoes([idNotif]);
+      setMsg('✓ Avaliação encaminhada. O colaborador já pode ver.');
+    } catch (err) {
+      console.error(err);
+      setErro('Não consegui encaminhar. Nada foi alterado.');
     }
     setSalvando(false);
   }
@@ -8974,7 +9069,11 @@ function AvEditorAvaliacao({
     className: "av-sub"
   }, avRotuloTri(avaliacao.trimestre), " \xB7 ", /*#__PURE__*/React.createElement("span", {
     className: `av-status s-${avaliacao.status}`
-  }, AV_STATUS[avaliacao.status]), avaliacao.aprovadoPorNome && (avaliacao.status === 'aprovada' || avaliacao.status === 'feedback') ? ` · aprovada por ${avaliacao.aprovadoPorNome}` : '')), /*#__PURE__*/React.createElement("button", {
+  }, AV_STATUS[avaliacao.status]), avaliacao.aprovadoPorNome && (avaliacao.status === 'aprovada' || avaliacao.status === 'feedback') ? ` · aprovada por ${avaliacao.aprovadoPorNome}` : '', avAguardandoEnvio(avaliacao) ? /*#__PURE__*/React.createElement("span", {
+    className: "av-trava"
+  }, "\uD83D\uDD12 Travada \u2014 ainda n\xE3o encaminhada ao colaborador") : avaliacao.encaminhadaEm ? /*#__PURE__*/React.createElement("span", {
+    className: "av-enviada"
+  }, "\uD83D\uDCE8 Encaminhada em ", quandoBrasilia(avaliacao.encaminhadaEm), avaliacao.encaminhadaPorNome ? ` por ${avaliacao.encaminhadaPorNome}` : '') : null)), /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn secundario pequeno",
     onClick: aoFechar
@@ -9162,7 +9261,7 @@ function AvEditorAvaliacao({
     key: i
   }, quandoBrasilia(h.em), " \u2014 ", h.porNome, " ", h.texto)))), aprovando && /*#__PURE__*/React.createElement("div", {
     className: "av-confirmar"
-  }, pendentesNota.length ? /*#__PURE__*/React.createElement(React.Fragment, null, "Antes de aprovar, confirme (ou deixe sem nota, com justificativa) os crit\xE9rios com sugest\xE3o: ", /*#__PURE__*/React.createElement("strong", null, pendentesNota.map(x => x.nome).join(', ')), ".") : /*#__PURE__*/React.createElement(React.Fragment, null, "Aprovar a avalia\xE7\xE3o de ", /*#__PURE__*/React.createElement("strong", null, funcionario ? funcionario.nome : ''), "? Ela passa a ser um registro hist\xF3rico e fica dispon\xEDvel para o funcion\xE1rio. Corre\xE7\xF5es depois s\xF3 com justificativa."), /*#__PURE__*/React.createElement("div", {
+  }, pendentesNota.length ? /*#__PURE__*/React.createElement(React.Fragment, null, "Antes de aprovar, confirme (ou deixe sem nota, com justificativa) os crit\xE9rios com sugest\xE3o: ", /*#__PURE__*/React.createElement("strong", null, pendentesNota.map(x => x.nome).join(', ')), ".") : /*#__PURE__*/React.createElement(React.Fragment, null, "Aprovar a avalia\xE7\xE3o de ", /*#__PURE__*/React.createElement("strong", null, funcionario ? funcionario.nome : ''), "? Ela fica travada como registro hist\xF3rico, mas ", /*#__PURE__*/React.createElement("strong", null, "o colaborador s\xF3 v\xEA depois que voc\xEA clicar em \u201CEncaminhar ao colaborador\u201D"), ". Corre\xE7\xF5es depois s\xF3 com justificativa."), /*#__PURE__*/React.createElement("div", {
     className: "av-acoes-voz"
   }, !pendentesNota.length && /*#__PURE__*/React.createElement("button", {
     type: "button",
@@ -9282,7 +9381,12 @@ function AvEditorAvaliacao({
     type: "button",
     className: "btn",
     onClick: () => avGerarPdf(avPublicacao(avaliacao, funcionario, config, (metas || []).filter(m => m.origemAvaliacaoId === avaliacao.id)), false, pdfFormacao)
-  }, "Gerar PDF"))), ocAberta && /*#__PURE__*/React.createElement(AvModalOcorrencia, {
+  }, "Gerar PDF"), avAguardandoEnvio(avaliacao) && /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn av-btn-encaminhar",
+    onClick: encaminhar,
+    disabled: salvando
+  }, "\uD83D\uDCE8 Encaminhar ao colaborador"))), ocAberta && /*#__PURE__*/React.createElement(AvModalOcorrencia, {
     o: ocAberta,
     nomeFuncionario: funcionario ? funcionario.nome : avaliacao.funcionarioNome,
     aoFechar: () => setOcAberta(null)
@@ -9450,7 +9554,7 @@ function AvTrimestrais({
       "data-rotulo": "Situa\xE7\xE3o"
     }, /*#__PURE__*/React.createElement("span", {
       className: `av-status s-${status}`
-    }, AV_STATUS[status]), a && a.media ? ` · média ${String(a.media).replace('.', ',')}` : ''), /*#__PURE__*/React.createElement("td", null, a ? /*#__PURE__*/React.createElement("button", {
+    }, AV_STATUS[status], avAguardandoEnvio(a) ? ' · 🔒 não encaminhada' : ''), a && a.media ? ` · média ${String(a.media).replace('.', ',')}` : ''), /*#__PURE__*/React.createElement("td", null, a ? /*#__PURE__*/React.createElement("button", {
       type: "button",
       className: "btn secundario pequeno",
       onClick: () => setAberta(a.id)
@@ -10910,6 +11014,159 @@ function AvMetas({
 }
 
 // ---- critérios e configurações
+// Quem é responsável por quem na avaliação. Só o Master altera; os outros veem.
+function AvResponsaveis({
+  usuario,
+  funcionarios
+}) {
+  const podeEditar = ehMaster(usuario);
+  const original = avResponsaveisAtual || {};
+  const [mapa, setMapa] = useState(() => JSON.parse(JSON.stringify(original)));
+  const [editando, setEditando] = useState(false);
+  const [salvando, setSalvando] = useState(false);
+  const [msg, setMsg] = useState('');
+  const [novo, setNovo] = useState('');
+  const ativos = (funcionarios || []).filter(f => !motivoSemAcesso(f)).sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
+  const nome = id => (funcionarios || []).find(f => f.id === id)?.nome || '(desativado)';
+  const masters = ativos.filter(f => f.perfil === 'master');
+  const lista = editando ? mapa : original;
+  const responsaveis = Object.keys(lista).filter(id => (lista[id] || []).length || editando).sort((a, b) => nome(a).localeCompare(nome(b), 'pt-BR'));
+  const alternar = (rid, fid) => setMapa(m => {
+    const atual = m[rid] || [];
+    return {
+      ...m,
+      [rid]: atual.includes(fid) ? atual.filter(x => x !== fid) : [...atual, fid]
+    };
+  });
+  async function salvar() {
+    setSalvando(true);
+    setMsg('');
+    try {
+      const limpo = {};
+      Object.entries(mapa).forEach(([k, v]) => {
+        const ids = [...new Set((v || []).filter(x => x && x !== k))].slice(0, 30);
+        if (ids.length) limpo[k] = ids;
+      });
+      await db.collection('avaliacaoConfig').doc('responsaveis').set({
+        mapa: limpo,
+        atualizadoEm: new Date().toISOString(),
+        atualizadoPorNome: usuario.nome || '-'
+      });
+      setEditando(false);
+      setMsg('✓ Responsáveis salvos.');
+    } catch (err) {
+      console.error(err);
+      setMsg('Não consegui salvar. Nada foi alterado.');
+    }
+    setSalvando(false);
+  }
+  return /*#__PURE__*/React.createElement("div", {
+    className: "av-cartao av-responsaveis",
+    style: {
+      marginBottom: 16
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "av-resp-cab"
+  }, /*#__PURE__*/React.createElement("span", null, "👥 Respons\xE1veis pela avalia\xE7\xE3o"), podeEditar && !editando && /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn secundario pequeno",
+    onClick: () => {
+      setMapa(JSON.parse(JSON.stringify(avResponsaveisAtual || {})));
+      setEditando(true);
+      setMsg('');
+    }
+  }, "Editar respons\xE1veis")), /*#__PURE__*/React.createElement("div", {
+    className: "av-dica",
+    style: {
+      margin: '6px 0 10px'
+    }
+  }, masters.map(m => m.nome).join(', ') || 'O Master', " (Master) avalia todos. Cada respons\xE1vel s\xF3 v\xEA e avalia os colaboradores marcados para ele — inclusive administradores.", !avResponsaveisAtual && !editando ? ' Ainda não configurado: por enquanto, Master e administradores avaliam todos.' : '', !podeEditar ? ' Só o Master altera esta lista.' : ''), responsaveis.map(rid => /*#__PURE__*/React.createElement("div", {
+    key: rid,
+    className: "av-resp-linha"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "av-resp-cab"
+  }, /*#__PURE__*/React.createElement("span", null, nome(rid), " ", /*#__PURE__*/React.createElement("span", {
+    style: {
+      fontWeight: 400,
+      color: 'var(--texto-fraco)',
+      fontSize: 12
+    }
+  }, "\xE9 respons\xE1vel por ", (lista[rid] || []).length)), editando && /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn perigo-texto pequeno",
+    onClick: () => setMapa(m => {
+      const x = {
+        ...m
+      };
+      delete x[rid];
+      return x;
+    })
+  }, "remover")), /*#__PURE__*/React.createElement("div", {
+    className: "av-resp-chips"
+  }, (editando ? ativos.filter(f => f.id !== rid && f.perfil !== 'master') : (lista[rid] || []).map(id => ({
+    id,
+    nome: nome(id)
+  }))).map(f => {
+    const on = (lista[rid] || []).includes(f.id);
+    return editando ? /*#__PURE__*/React.createElement("button", {
+      key: f.id,
+      type: "button",
+      className: `av-resp-chip ${on ? 'on' : ''}`,
+      "aria-pressed": on,
+      onClick: () => alternar(rid, f.id)
+    }, on ? '✓ ' : '', f.nome) : /*#__PURE__*/React.createElement("span", {
+      key: f.id,
+      className: "av-resp-chip on"
+    }, f.nome);
+  })))), editando && /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: 'flex',
+      gap: 8,
+      flexWrap: 'wrap',
+      alignItems: 'center',
+      marginTop: 8
+    }
+  }, /*#__PURE__*/React.createElement("select", {
+    value: novo,
+    onChange: e => setNovo(e.target.value),
+    style: {
+      flex: '1 1 200px',
+      margin: 0
+    },
+    "aria-label": "Adicionar respons\xE1vel"
+  }, /*#__PURE__*/React.createElement("option", {
+    value: ""
+  }, "+ Adicionar respons\xE1vel…"), ativos.filter(f => f.perfil !== 'master' && !(f.id in mapa)).map(f => /*#__PURE__*/React.createElement("option", {
+    key: f.id,
+    value: f.id
+  }, f.nome))), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn secundario pequeno",
+    disabled: !novo,
+    onClick: () => {
+      setMapa(m => ({
+        ...m,
+        [novo]: []
+      }));
+      setNovo('');
+    }
+  }, "Adicionar"), /*#__PURE__*/React.createElement("span", {
+    style: {
+      flex: 1
+    }
+  }), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn secundario pequeno",
+    onClick: () => setEditando(false)
+  }, "Cancelar"), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn pequeno",
+    disabled: salvando,
+    onClick: salvar
+  }, salvando ? 'Salvando…' : 'Salvar responsáveis')), msg && /*#__PURE__*/React.createElement("div", {
+    className: msg.startsWith('✓') ? 'av-ok' : 'av-erro'
+  }, msg));
+}
 function AvConfiguracoes({
   usuario,
   config
@@ -11404,7 +11661,8 @@ function AvSeletorTri({
 // ---- barra do módulo: voltar + atalhos discretos (sem fileira de abas)
 function AvBarraModulo({
   tela,
-  aoIr
+  aoIr,
+  mostrarConfig = true
 }) {
   const naEquipe = tela.nome === 'equipe';
   const atalho = (nome, icone, rotulo) => /*#__PURE__*/React.createElement("button", {
@@ -11434,7 +11692,7 @@ function AvBarraModulo({
     })
   }, "\u2039 Equipe"), /*#__PURE__*/React.createElement("div", {
     className: "av-atalhos"
-  }, atalho('painel', '📊', 'Painel da equipe'), atalho('minhas', '👤', 'Minha ficha'), atalho('config', '⚙️', 'Configurações')));
+  }, atalho('painel', '📊', 'Painel da equipe'), atalho('minhas', '👤', 'Minha ficha'), mostrarConfig && atalho('config', '⚙️', 'Configurações')));
 }
 
 // ---- 1. tela principal: cartões da equipe
@@ -11864,7 +12122,7 @@ function AvPerfilVisao({
     className: "av-visao"
   }, /*#__PURE__*/React.createElement(Item, {
     rotulo: `Avaliação — ${avRotuloTri(tri)}`,
-    valor: s.a ? AV_STATUS[s.status] : s.status === 'em_formacao' ? 'Trimestre em andamento' : 'Ainda não gerada',
+    valor: s.a ? AV_STATUS[s.status] + (avAguardandoEnvio(s.a) ? ' · 🔒 não encaminhada' : '') : s.status === 'em_formacao' ? 'Trimestre em andamento' : 'Ainda não gerada',
     sub: s.nota != null ? `nota ${avNum1(s.nota)}/5` : '',
     ir: "avaliacoes"
   }), /*#__PURE__*/React.createElement(Item, {
@@ -11972,7 +12230,7 @@ function AvPerfilAvaliacoes({
       "data-rotulo": "Situa\xE7\xE3o"
     }, /*#__PURE__*/React.createElement("span", {
       className: `av-status s-${st.status}`
-    }, AV_STATUS[st.status]), st.a && st.a.media ? ` · média ${String(st.a.media).replace('.', ',')}` : ''), /*#__PURE__*/React.createElement("td", null, st.a ? /*#__PURE__*/React.createElement("button", {
+    }, AV_STATUS[st.status], avAguardandoEnvio(st.a) ? ' · 🔒 não encaminhada' : ''), st.a && st.a.media ? ` · média ${String(st.a.media).replace('.', ',')}` : ''), /*#__PURE__*/React.createElement("td", null, st.a ? /*#__PURE__*/React.createElement("button", {
       type: "button",
       className: "btn secundario pequeno",
       onClick: () => setAberta(st.a.id)
@@ -12250,9 +12508,11 @@ function AbaAvaliacoes({
 }) {
   const gestor = avEhGestor(usuario);
   const config = useAvConfig();
-  const [registros,, erroReg] = useAvConsulta('avaliacaoRegistros', [], gestor);
-  const [avaliacoes] = useAvConsulta('avaliacoesTrimestrais', [], gestor);
-  const [metas] = useAvConsulta('avaliacaoMetas', [], gestor);
+  const escopo = avFiltroEscopo(usuario);
+  const pronto = gestor && avResponsaveisCarregado;
+  const [registros,, erroReg] = useAvConsulta('avaliacaoRegistros', escopo, pronto);
+  const [avaliacoes] = useAvConsulta('avaliacoesTrimestrais', escopo, pronto);
+  const [metas] = useAvConsulta('avaliacaoMetas', escopo, pronto);
   const [tela, setTela] = useState({
     nome: 'equipe'
   });
@@ -12283,7 +12543,8 @@ function AbaAvaliacoes({
     className: "av-modulo"
   }, /*#__PURE__*/React.createElement(AvBarraModulo, {
     tela: tela,
-    aoIr: ir
+    aoIr: ir,
+    mostrarConfig: ehAdministrador(usuario)
   }), erroReg && /*#__PURE__*/React.createElement("div", {
     className: "av-erro"
   }, erroReg), tela.nome === 'equipe' && /*#__PURE__*/React.createElement(AvEquipe, {
@@ -12330,7 +12591,10 @@ function AbaAvaliacoes({
     aoRegistrar: setRegistrando
   }), tela.nome === 'config' && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
     className: "av-secao-cab"
-  }, /*#__PURE__*/React.createElement("h3", null, "\u2699\uFE0F Configura\xE7\xF5es da avalia\xE7\xE3o")), /*#__PURE__*/React.createElement(AvConfiguracoes, {
+  }, /*#__PURE__*/React.createElement("h3", null, "\u2699\uFE0F Configura\xE7\xF5es da avalia\xE7\xE3o")), /*#__PURE__*/React.createElement(AvResponsaveis, {
+    usuario: usuario,
+    funcionarios: lista
+  }), /*#__PURE__*/React.createElement(AvConfiguracoes, {
     usuario: usuario,
     config: config
   })), tela.nome === 'minhas' && /*#__PURE__*/React.createElement(AvMinhaFicha, {
@@ -20057,8 +20321,14 @@ function App() {
   // abrir o orçamento de uma notificação (do 🔔, do aviso na tela ou da notificação do aparelho)
   const abrirNotificacaoRef = useRef(null);
   window.__tpUsuarioAtual = usuario;
+  useAvResponsaveisGlobal(usuario);
   abrirNotificacaoRef.current = n => {
     setMenuNotificacoesAberto(false);
+    if (usuario && n && n.abrirAba === 'avaliacoes') {
+      setAba('avaliacoes');
+      setSidebarMobileAberta(false);
+      return;
+    }
     if (!usuario || !n || !n.orcamentoId) return;
     if (!podeVisualizar(usuario, 'orcamentos')) {
       alert('Você não tem acesso ao módulo Orçamentos.');

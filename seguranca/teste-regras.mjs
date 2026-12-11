@@ -325,6 +325,25 @@ await caso('avaliação: administrador cria meta', SIM, () => av.adm.doc('avalia
 await caso('avaliação: cancelar meta sem justificativa é recusado', NAO, () => av.adm.doc('avaliacaoMetas/M1').update({ status: 'Cancelada', historico: [{ texto: 'x' }] }));
 await caso('avaliação: cancelar meta com justificativa', SIM, () => av.adm.doc('avaliacaoMetas/M1').update({ status: 'Cancelada', justificativaCancelamento: 'mudou a função', historico: [{ texto: 'cancelou' }] }));
 await caso('avaliação: ninguém apaga meta', NAO, () => av.adm.doc('avaliacaoMetas/M2').delete());
+// envio controlado: aprovar trava, o colaborador só vê depois de "Encaminhar"
+await caso('avaliação: aprovada e travada NÃO publica junto', NAO, () => { const b = av.adm.batch(); b.update(av.adm.doc('avaliacoesTrimestrais/AVF_2026-T2'), { status: 'aprovada', aguardandoEnvio: true, historico: [{ texto: 'aprovou' }] }); b.set(av.adm.doc('avaliacoesPublicadas/AVF_2026-T2'), { funcionarioId: 'AVF', trimestre: '2026-T2' }); return b.commit(); });
+await caso('avaliação: aprova e trava (sem publicar)', SIM, () => av.adm.doc('avaliacoesTrimestrais/AVF_2026-T2').update({ status: 'aprovada', aguardandoEnvio: true, historico: [{ texto: 'aprovou' }] }));
+await caso('avaliação: travada NÃO é publicada sozinha', NAO, () => av.adm.doc('avaliacoesPublicadas/AVF_2026-T2').set({ funcionarioId: 'AVF', trimestre: '2026-T2' }));
+await caso('avaliação: encaminhar libera e publica no mesmo lote', SIM, () => { const b = av.adm.batch(); b.update(av.adm.doc('avaliacoesTrimestrais/AVF_2026-T2'), { aguardandoEnvio: false, encaminhadaEm: 'x', encaminhadaPorId: 'AVA', encaminhadaPorNome: 'Adm', historico: [{ texto: 'aprovou' }, { texto: 'encaminhou' }] }); b.set(av.adm.doc('avaliacoesPublicadas/AVF_2026-T2'), { funcionarioId: 'AVF', trimestre: '2026-T2' }); return b.commit(); });
+await caso('avaliação: encaminhada NÃO volta a travar sem reabrir', NAO, () => av.adm.doc('avaliacoesTrimestrais/AVF_2026-T2').update({ aguardandoEnvio: true, historico: [{ texto: 'aprovou' }, { texto: 'encaminhou' }, { texto: 'x' }] }));
+// responsáveis: quem avalia quem
+await caso('avaliação: administrador NÃO altera a lista de responsáveis', NAO, () => av.adm.doc('avaliacaoConfig/responsaveis').set({ mapa: { AVA: ['AVF', 'AVG'] } }));
+await caso('avaliação: Master define os responsáveis', SIM, () => como.master.doc('avaliacaoConfig/responsaveis').set({ mapa: { AVA: ['AVF'], AVG: ['AVF'] } }));
+await caso('avaliação: responsável (funcionário) lê os registros da sua lista', SIM, () => av.gil.collection('avaliacaoRegistros').where('funcionarioId', 'in', ['AVF']).get());
+await caso('avaliação: responsável (funcionário) registra sobre quem está na lista', SIM, () => av.gil.doc('avaliacaoRegistros/RS1').set(novoReg('AVF', 'AVG')));
+await caso('avaliação: responsável NÃO lê avaliações fora da lista', NAO, () => av.gil.collection('avaliacoesTrimestrais').where('funcionarioId', 'in', ['AVA']).get());
+await caso('avaliação: com responsáveis, administrador NÃO lista todos', NAO, () => av.adm.collection('avaliacaoRegistros').get());
+await caso('avaliação: com responsáveis, administrador lê só a lista dele', SIM, () => av.adm.collection('avaliacoesTrimestrais').where('funcionarioId', 'in', ['AVF']).get());
+await caso('avaliação: com responsáveis, administrador NÃO registra fora da lista', NAO, () => av.adm.doc('avaliacaoRegistros/RS2').set(novoReg('AVG', 'AVA')));
+await caso('avaliação: com responsáveis, quem não está na lista NÃO lê', NAO, () => av.ana.collection('avaliacaoRegistros').where('funcionarioId', 'in', ['AVG']).get());
+await caso('avaliação: com responsáveis, o Master continua vendo todos', SIM, () => como.master.collection('avaliacaoRegistros').get());
+await caso('avaliação: Master limpa os responsáveis (volta ao padrão)', SIM, () => como.master.doc('avaliacaoConfig/responsaveis').set({ mapa: {} }));
+await caso('avaliação: sem responsáveis, administrador lista todos de novo', SIM, () => av.adm.collection('avaliacaoRegistros').get());
 // backup e restauração
 await caso('avaliação: backup lê os registros', SIM, () => como.backup.collection('avaliacaoRegistros').get());
 await caso('avaliação: backup lê as avaliações', SIM, () => como.backup.collection('avaliacoesTrimestrais').get());

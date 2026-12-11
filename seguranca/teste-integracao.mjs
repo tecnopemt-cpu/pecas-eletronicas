@@ -326,8 +326,13 @@ try {
   etapa = 'avaliação passo 12'; await w.page.locator('.av-modal-avaliacao button', { hasText: 'Salvar revisão' }).click(); await esperar(1200);
   etapa = 'avaliação passo 13'; await w.page.locator('.av-modal-avaliacao button', { hasText: 'Aprovar…' }).click();
   etapa = 'avaliação passo 14'; await w.page.locator('.av-modal-avaliacao .av-confirmar button', { hasText: /^Aprovar$/ }).click(); await esperar(2000);
+  const avs0 = await listar('avaliacoesTrimestrais'), pubs0 = await listar('avaliacoesPublicadas');
+  const txtTrava = await w.page.locator('.av-modal-avaliacao .av-trava').innerText().catch(() => '');
+  passo('avaliação: aprovar TRAVA e não libera ao colaborador (aguarda "Encaminhar")', avs0.length === 1 && avs0[0].status === 'aprovada' && avs0[0].aguardandoEnvio === true && pubs0.length === 0 && /Travada/.test(txtTrava), JSON.stringify(avs0.map(a => [a.status, a.aguardandoEnvio])) + ' ' + pubs0.length);
+  etapa = 'avaliação passo 14b'; await w.page.locator('.av-modal-avaliacao button', { hasText: 'Encaminhar ao colaborador' }).click(); await esperar(2000);
   const avs = await listar('avaliacoesTrimestrais'), pubs = await listar('avaliacoesPublicadas');
-  passo('avaliação: gerada, revisada, aprovada e publicada', avs.length === 1 && avs[0].status === 'aprovada' && pubs.length === 1 && pubs[0].funcionarioId === 'FUN', JSON.stringify(avs.map(a => a.status)) + ' ' + pubs.length);
+  const notifAv = (await listar('notificacoes')).filter(n => n.tipo === 'avaliacao' && n.funcionarioId === 'FUN');
+  passo('avaliação: "Encaminhar ao colaborador" publica, registra quem encaminhou e avisa o colaborador', avs.length === 1 && avs[0].aguardandoEnvio === false && !!avs[0].encaminhadaEm && pubs.length === 1 && pubs[0].funcionarioId === 'FUN' && notifAv.length === 1, JSON.stringify(avs.map(a => [a.status, a.aguardandoEnvio])) + ' ' + pubs.length + ' notif ' + notifAv.length);
   etapa = 'avaliação passo 15'; await w.page.locator('.av-modal-avaliacao button', { hasText: 'Fechar' }).first().click();
   etapa = 'avaliação passo 16'; await w.page.locator('.av-secao-cab .av-voltar').click(); await w.page.locator('.av-area[data-secao=metas]').click(); await w.page.waitForTimeout(500);
   etapa = 'avaliação passo 17'; await w.page.locator('.av-filtros button', { hasText: 'Nova meta' }).click();
