@@ -276,19 +276,27 @@ service cloud.firestore {
     // Responsáveis (avaliacaoConfig/responsaveis.mapa = { idDoResponsavel: [ids] }). Sem mapa: Master e
     // administradores avaliam todos (como antes). Com mapa: o Master avalia todos; cada responsável
     // (administrador ou não) só os colaboradores da lista dele.
+    // (papel() avalia a conta uma vez só: as regras têm limite de expressões por pedido)
+    function papel() { return ativo() ? perfil() : ''; }
     function respPath() { return /databases/$(database)/documents/avaliacaoConfig/responsaveis; }
-    function respCfg() { return exists(respPath()) && get(respPath()).data.get('mapa', {}).size() > 0; }
+    function semResp() { return !exists(respPath()) || get(respPath()).data.get('mapa', {}).size() == 0; }
     function respLista() { return get(respPath()).data.get('mapa', {}).get(fid(), []); }
-    function gestor() { return administrador() || (ativo() && respCfg() && respLista().size() > 0); }
-    function noEscopo(fidAlvo) { return master() || !respCfg() || fidAlvo in respLista(); }
+    function perfilDe(fidAlvo) { return get(/databases/$(database)/documents/funcionarios/$(fidAlvo)).data.get('perfil', 'funcionario'); }
+    function gestor() {
+      let p = papel();
+      return p == 'master' || (p != '' && (semResp() ? p == 'administrador' : respLista().size() > 0));
+    }
     // ninguém avalia a si mesmo; administrador não avalia o Master; com responsáveis, só a própria lista
+    // (usado sempre junto com gestor())
     function alvoPermitido(fidAlvo) {
       return fidAlvo != fid()
-        && (master() || (get(/databases/$(database)/documents/funcionarios/$(fidAlvo)).data.get('perfil', 'funcionario') != 'master'
-            && noEscopo(fidAlvo)));
+        && (papel() == 'master' || (perfilDe(fidAlvo) != 'master' && (semResp() || fidAlvo in respLista())));
     }
-    // leitura da gestão: os da própria lista (sem mapa: tudo, como antes)
-    function gestorLe(fidAlvo) { return gestor() && noEscopo(fidAlvo); }
+    // leitura da gestão: os da própria lista (sem mapa: administradores leem tudo, como antes)
+    function gestorLe(fidAlvo) {
+      let p = papel();
+      return p == 'master' || (p != '' && (semResp() ? p == 'administrador' : fidAlvo in respLista()));
+    }
     function registrosVisiveis() {
       return exists(/databases/$(database)/documents/avaliacaoConfig/geral)
         && get(/databases/$(database)/documents/avaliacaoConfig/geral).data.get('registrosVisiveisFuncionario', false) == true;
@@ -402,9 +410,9 @@ service cloud.firestore {
     // (nos próprios cursos) e a gestão (Master e administradores; administrador não mexe nos do Master).
     // Ninguém vê documentos de outro funcionário. Nada é apagado: excluir = marcar como excluído.
     function gestorDe(fidAlvo) {
-      return master() || (administrador() && fidAlvo == fid())
-        || (gestor() && get(/databases/$(database)/documents/funcionarios/$(fidAlvo)).data.get('perfil', 'funcionario') != 'master'
-            && noEscopo(fidAlvo));
+      let p = papel();
+      return p == 'master' || (p == 'administrador' && fidAlvo == fid())
+        || (p != '' && (semResp() ? p == 'administrador' : fidAlvo in respLista()) && perfilDe(fidAlvo) != 'master');
     }
     function cuidaDe(fidAlvo) { return (ativo() && fidAlvo == fid()) || gestorDe(fidAlvo); }
     function podeVer(fidAlvo) { return backup() || (ativo() && fidAlvo == fid()) || gestorDe(fidAlvo); }
