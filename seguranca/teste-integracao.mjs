@@ -445,6 +445,17 @@ try {
   const rgT = await w.page.locator('.rl-previa').innerText().catch(() => '');
   passo('relatório de avaliação: monta com as regras valendo (registro com anexo, avaliação aprovada, meta e curso do Fábio)', /Organizou a bancada e as peças/.test(rgT) && /📎 1/.test(rgT) && /Aprovada/.test(rgT) && /Conferir as peças antes de separar/.test(rgT) && /Eletrônica de Potência/.test(rgT) && /Certificado anexado/.test(rgT), rgT.slice(0, 300));
   passo('relatório geral: não grava nada', !(await ler('resumosProfissionais/FUN')));
+  // Fluxo de Avaliação (organograma): o Master monta uma linha pela tela e grava as permissões derivadas
+  etapa = 'fluxo de avaliação';
+  await w.page.locator('.av-atalho[title="Configurações"]').first().click(); await esperar(800);
+  await w.page.locator('.fx button', { hasText: 'Editar fluxo' }).click(); await esperar(300);
+  await w.page.locator('.fx button', { hasText: 'Nova linha de responsabilidade' }).click(); await esperar(300);
+  await w.page.locator('.fx-linha input[aria-label="Nome da linha"]').fill('Eletrônica');
+  await w.page.locator('.fx-linha select[aria-label="+ responsável"]').selectOption('FUN'); await esperar(300);
+  const txtFx = await w.page.locator('.fx').innerText().catch(() => '');
+  await w.page.locator('.fx button', { hasText: 'Salvar fluxo' }).click(); await esperar(1500);
+  const fx = await ler('avaliacaoConfig/responsaveis');
+  passo('fluxo de avaliação: Master cria linha com responsável pela tela e grava (sem colaboradores, nada muda nas permissões)', !!fx && Array.isArray(fx.linhas) && fx.linhas.length === 1 && fx.linhas[0].nome === 'Eletrônica' && JSON.stringify(fx.linhas[0].responsaveis) === '["FUN"]' && fx.ativo === false && /Fábio/.test(txtFx), JSON.stringify(fx).slice(0, 300));
   await fabio.page.locator('.sidebar-item', { hasText: 'Avaliação' }).first().click(); await esperar(1500);
   await fabio.page.locator('.av-perfil-secao .av-voltar').click().catch(() => {}); await esperar(300);
   await fabio.page.locator('.av-area[data-secao=cursos]').click().catch(() => {}); await esperar(2000);
