@@ -1927,6 +1927,32 @@
 .av-resp-chip{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--borda);border-radius:14px;padding:4px 10px;font-size:12.5px;cursor:pointer;background:var(--fundo);min-height:32px}
 .av-resp-chip.on{background:var(--laranja-bg);border-color:var(--laranja);font-weight:600}
 .av-responsaveis{border:1px solid var(--borda);border-radius:12px;padding:12px;background:var(--branco,#fff)}
+.fx-topo{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start;margin-bottom:12px}
+.fx-caixa{border:1px solid var(--borda);border-radius:10px;padding:8px 10px;background:var(--fundo);min-width:140px;max-width:100%}
+.fx-caixa-nome{display:flex;justify-content:space-between;align-items:center;gap:6px;font-weight:700;font-size:13px}
+.fx-master{border-color:var(--laranja);background:var(--laranja-bg)}
+.fx-resp{border-color:var(--laranja)}
+.fx-sub{font-size:12px;color:var(--texto-fraco)}
+.fx-vertodos{flex:1 1 260px}
+.fx-linha{border:1px solid var(--borda);border-radius:12px;padding:10px;margin-bottom:10px}
+.fx-linha-cab{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+.fx-linha-cab input{flex:1 1 200px;margin:0}
+.fx-linha-acoes{display:flex;gap:4px}
+.fx-rotulo{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--texto-fraco);margin:6px 0 4px}
+.fx-nivel{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-start}
+.fx-conector{width:2px;height:14px;background:var(--borda);margin:4px 0 0 24px}
+.fx-x{background:none;border:none;color:var(--vermelho);font-size:18px;line-height:1;cursor:pointer;padding:2px 6px;min-height:28px}
+.fx-add{flex:0 1 200px;margin:0;font-size:13px}
+.fx-vinculos{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-top:6px}
+.fx-perm{margin-top:10px;padding-top:8px;border-top:1px dashed var(--borda)}
+.fx-par{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12.5px;margin:4px 0}
+.fx-par select{margin:0;flex:0 1 220px}
+.fx-ok{color:var(--verde,#1e7a3c);font-size:12px}.fx-nao{color:var(--vermelho);font-size:12px}
+.fx-resumo{margin-top:10px;font-size:13px}.fx-resumo summary{cursor:pointer;font-weight:600;margin-bottom:6px}
+.av-selo-lib{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:10px;font-size:11.5px;font-weight:600;background:var(--laranja-bg);color:var(--laranja)}
+.av-selo-liberada{background:var(--verde-bg,#e6f4ea);color:var(--verde,#1e7a3c)}
+.av-selo-privada{background:var(--fundo);color:var(--texto-fraco);border:1px solid var(--borda)}
+.av-minha-nota{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0}
 </style>
 </head>
 <body>
@@ -6671,11 +6697,17 @@ function avSemAcento(t) {
 function avPrimeiroNome(f) {
   return String(f && f.nome || '').trim().split(/\s+/)[0] || '';
 }
-// ---- Responsáveis pela avaliação (avaliacaoConfig/responsaveis: { mapa: { idDoResponsavel: [ids dos colaboradores] } }).
-// Sem essa configuração: como antes (Master e administradores avaliam todos). Com ela: o Master avalia todos e cada
-// responsável (administrador ou não) só vê e avalia quem está na lista dele. As regras do banco garantem o mesmo.
-let avResponsaveisAtual = null; // null = não configurado
+// ---- Fluxo de avaliação (avaliacaoConfig/responsaveis). Montado pelo Master em Configurações → Fluxo de Avaliação:
+// linhas com responsáveis e colaboradores. Dele saem, gravados no mesmo documento e usados pelas regras do banco:
+//   mapa[resp]    = quem o responsável AVALIA (os colaboradores ligados a ele)
+//   leitura[resp] = quem ele VÊ (os dele + os dos outros responsáveis da linha, se liberado)
+//   verTodos      = administradores autorizados a ver todas as avaliações
+// Sem fluxo configurado: como antes (Master e administradores avaliam todos).
+let avResponsaveisAtual = null; // dados do documento, ou null = não configurado
 let avResponsaveisCarregado = false;
+function avFluxoAtivo(d) {
+  return !!d && (d.ativo === true || !!(d.mapa && Object.keys(d.mapa).length));
+}
 function useAvResponsaveisGlobal(usuario) {
   const [, setTique] = useState(0);
   useEffect(() => {
@@ -6687,40 +6719,124 @@ function useAvResponsaveisGlobal(usuario) {
     avResponsaveisCarregado = false;
     return db.collection('avaliacaoConfig').doc('responsaveis').onSnapshot(s => {
       const d = s.exists ? s.data() : null;
-      avResponsaveisAtual = d && d.mapa && typeof d.mapa === 'object' && Object.keys(d.mapa).length ? d.mapa : null;
+      avResponsaveisAtual = avFluxoAtivo(d) ? d : null;
       avResponsaveisCarregado = true;
       setTique(x => x + 1);
     }, err => {
-      console.error('responsáveis da avaliação', err);
+      console.error('fluxo da avaliação', err);
       avResponsaveisCarregado = true;
       setTique(x => x + 1);
     });
   }, [usuario && usuario.id]);
 }
 function avListaResponsavel(usuario) {
-  const m = avResponsaveisAtual;
-  return m && usuario && Array.isArray(m[usuario.id]) ? m[usuario.id] : [];
+  const d = avResponsaveisAtual;
+  return d && usuario && d.mapa && Array.isArray(d.mapa[usuario.id]) ? d.mapa[usuario.id] : [];
+}
+function avListaLeitura(usuario) {
+  const d = avResponsaveisAtual;
+  if (!d || !usuario) return [];
+  const m = d.leitura || d.mapa || {};
+  return Array.isArray(m[usuario.id]) ? m[usuario.id] : [];
+}
+function avVeTodos(usuario) {
+  const d = avResponsaveisAtual;
+  return !!d && ehAdministrador(usuario) && !ehMaster(usuario) && (d.verTodos || []).includes(usuario.id);
 }
 function avEhGestor(usuario) {
   if (ehMaster(usuario)) return true;
   if (!avResponsaveisAtual) return ehAdministrador(usuario);
-  return avListaResponsavel(usuario).length > 0;
+  return avListaResponsavel(usuario).length > 0 || avListaLeitura(usuario).length > 0 || avVeTodos(usuario);
 }
+// avaliar (registrar, gerar, aprovar, liberar): só quem está ligado ao colaborador no fluxo (ou o Master)
 function avPodeAvaliar(usuario, alvo) {
-  if (!avEhGestor(usuario) || !alvo) return false;
+  if (!usuario || !alvo || alvo.id === usuario.id) return false;
   if (ehMaster(usuario)) return true;
   if (alvo.perfil === 'master') return false;
-  return !avResponsaveisAtual || avListaResponsavel(usuario).includes(alvo.id);
+  if (!avResponsaveisAtual) return ehAdministrador(usuario);
+  return avListaResponsavel(usuario).includes(alvo.id);
 }
-// filtro das consultas da gestão: quem tem lista de responsáveis só consulta os colaboradores dela
+// ver o perfil e as avaliações (sem poder alterar quando não avalia)
+function avPodeVer(usuario, alvo) {
+  if (!usuario || !alvo || alvo.id === usuario.id) return false;
+  if (avPodeAvaliar(usuario, alvo)) return true;
+  if (!avResponsaveisAtual) return false;
+  return avVeTodos(usuario) || avListaLeitura(usuario).includes(alvo.id);
+}
+// filtro das consultas da gestão: quem não vê todos só consulta os colaboradores que pode ver
 function avFiltroEscopo(usuario) {
-  if (ehMaster(usuario) || !avResponsaveisAtual) return [];
-  const ids = avListaResponsavel(usuario).slice(0, 30);
+  if (ehMaster(usuario) || !avResponsaveisAtual || avVeTodos(usuario)) return [];
+  const ids = avListaLeitura(usuario).slice(0, 30);
   return [['funcionarioId', 'in', ids.length ? ids : ['-']]];
+}
+// deriva as permissões a partir das linhas do fluxo
+function avDerivarFluxo(linhas) {
+  const mapa = {},
+    leitura = {};
+  const add = (m, k, v) => {
+    if (!k || !v || k === v) return;
+    m[k] = m[k] || [];
+    if (!m[k].includes(v)) m[k].push(v);
+  };
+  (linhas || []).forEach(l => {
+    const resps = l.responsaveis || [];
+    const deResp = {};
+    (l.colaboradores || []).forEach(c => {
+      const rs = (c.responsaveis && c.responsaveis.length ? c.responsaveis : resps).filter(x => resps.includes(x));
+      rs.forEach(r => {
+        add(mapa, r, c.id);
+        add(leitura, r, c.id);
+        (deResp[r] = deResp[r] || []).push(c.id);
+      });
+    });
+    resps.forEach(r => resps.forEach(r2 => {
+      if (r === r2) return;
+      const k = `${r}__${r2}`;
+      const libera = l.permissoes && typeof l.permissoes[k] === 'boolean' ? l.permissoes[k] : !!l.verEntreSi;
+      if (libera) (deResp[r2] || []).forEach(c => add(leitura, r, c));
+    }));
+  });
+  return {
+    mapa,
+    leitura
+  };
 }
 // avaliação aprovada mas ainda NÃO encaminhada ao colaborador (avaliações antigas, sem o campo, já foram publicadas)
 function avAguardandoEnvio(a) {
   return !!a && (a.status === 'aprovada' || a.status === 'feedback') && a.aguardandoEnvio === true;
+}
+// estado de liberação para quem avalia: privada / concluída aguardando / liberada / retificada
+function avEstadoLiberacao(a) {
+  if (!a) return null;
+  if (a.status === 'rascunho' || a.status === 'em_revisao') return a.encaminhadaEm ? {
+    k: 'retificando',
+    t: '✏️ Em retificação — o colaborador vê a versão liberada anterior'
+  } : {
+    k: 'privada',
+    t: '🔒 Em preenchimento (privada)'
+  };
+  if (avAguardandoEnvio(a)) return a.encaminhadaEm ? {
+    k: 'retificada',
+    t: '🔒 Retificada — aguardando nova liberação'
+  } : {
+    k: 'concluida',
+    t: '🔒 Concluída — aguardando liberação'
+  };
+  return {
+    k: 'liberada',
+    t: '✅ Liberada ao colaborador'
+  };
+}
+function AvSeloLiberacao({
+  a
+}) {
+  const e = avEstadoLiberacao(a);
+  return e ? /*#__PURE__*/React.createElement("span", {
+    className: `av-selo-lib av-selo-${e.k}`
+  }, e.t) : null;
+}
+function avFuncionariosVisiveis(usuario, funcionarios) {
+  return (funcionarios || []).filter(f => f.id !== usuario.id && !motivoSemAcesso(f) && avPodeVer(usuario, f)).sort((a, b) => String(a.nome).localeCompare(String(b.nome)));
 }
 function avFuncionariosAvaliaveis(usuario, funcionarios) {
   return (funcionarios || []).filter(f => f.id !== usuario.id && !motivoSemAcesso(f) && avPodeAvaliar(usuario, f)).sort((a, b) => String(a.nome).localeCompare(String(b.nome)));
@@ -8713,6 +8829,7 @@ async function gerarPdfAvaliacao(p, preliminar, formacao) {
   desenharCampoTimbrado(doc, 'Data da avaliação', p.aprovadaEm ? new Date(p.aprovadaEm).toLocaleDateString('pt-BR') : '-', mx, y);
   desenharCampoTimbrado(doc, 'Avaliador', p.aprovadoPorNome || '-', mx + 110, y);
   y += 10;
+  if (p.media) await paragrafo(`Nota final: ${String(p.media).replace('.', ',')} de 5 — ${Math.round(Number(p.media))} de 5 estrelas${p.liberadaEm ? ` · liberada em ${new Date(p.liberadaEm).toLocaleDateString('pt-BR')}${p.liberadaPorNome ? ' por ' + p.liberadaPorNome : ''}` : ''}`, 10.5, 'bold');
   await secao('Resumo do desempenho');
   await paragrafo(p.resumo);
   await secao('Pontos positivos');
@@ -8738,6 +8855,15 @@ async function gerarPdfAvaliacao(p, preliminar, formacao) {
   }
   await secao('Comentários do avaliador');
   await paragrafo(p.comentariosAvaliador || '-');
+  if (p.pontualidade) {
+    await secao('Faltas e atrasos considerados');
+    await paragrafo(`${avPlural(p.pontualidade.faltas, 'falta', 'faltas')} · ${avPlural(p.pontualidade.atrasos, 'atraso', 'atrasos')}${p.pontualidade.minutos ? ` (${avMinTxt(p.pontualidade.minutos)})` : ''}`);
+    await lista((p.pontualidade.itens || []).map(o => `${formatarDataBr(o.data)} · ${o.tipo === 'atraso' ? `atraso${o.minutos ? ' de ' + avMinTxt(o.minutos) : ''}` : 'falta'}${o.obs ? ' · ' + o.obs : ''}`));
+  }
+  if ((p.registrosConsiderados || []).length) {
+    await secao('Registros considerados na avaliação');
+    await lista(p.registrosConsiderados.map(x => `${x.data ? formatarDataBr(x.data) + ' · ' : ''}${[x.tipo, x.categoria].filter(Boolean).join(' · ')}${x.tipo || x.categoria ? ': ' : ''}${x.descricao}`));
+  }
   await secao('Feedback');
   await paragrafo(p.feedbackEm ? `Feedback realizado em ${formatarDataBr(p.feedbackEm)}.${p.compromissosFeedback ? ' Compromissos: ' + p.compromissosFeedback : ''}` : 'Feedback ainda não registrado.');
   if (formacao) {
@@ -8785,7 +8911,10 @@ function AvEditorAvaliacao({
   aoFechar,
   aoNovaMeta
 }) {
-  const editavel = avaliacao.status === 'rascunho' || avaliacao.status === 'em_revisao';
+  const podeAgir = avPodeAvaliar(usuario, funcionario || {
+    id: avaliacao.funcionarioId
+  });
+  const editavel = podeAgir && (avaliacao.status === 'rascunho' || avaliacao.status === 'em_revisao');
   const [av, setAv] = useState(avaliacao);
   const [salvando, setSalvando] = useState(false);
   const [msg, setMsg] = useState('');
@@ -8926,11 +9055,11 @@ function AvEditorAvaliacao({
         aprovadoPorNome: usuario.nome || '-',
         // travada: o colaborador só vê depois de "Encaminhar ao colaborador"
         aguardandoEnvio: true,
-        historico: [...(avaliacao.historico || []), hist('aprovou e travou a avaliação (ainda não encaminhada ao colaborador)')]
+        historico: [...(avaliacao.historico || []), hist(avaliacao.encaminhadaEm ? 'concluiu a retificação (aguardando nova liberação ao colaborador)' : 'concluiu e travou a avaliação (ainda não liberada ao colaborador)')]
       });
       await lote.commit();
       setAprovando(false);
-      setMsg('✓ Avaliação aprovada e travada. O colaborador ainda NÃO vê: baixe o PDF, converse com ele e depois clique em "Encaminhar ao colaborador".');
+      setMsg('✓ Avaliação concluída e travada. O colaborador ainda NÃO vê: baixe o PDF, converse com ele e depois clique em "Liberar avaliação".');
     } catch (err) {
       console.error(err);
       setErro('Não consegui aprovar. Nada foi alterado.');
@@ -8971,7 +9100,7 @@ function AvEditorAvaliacao({
     setSalvando(false);
   }
   async function encaminhar() {
-    if (!confirm(`Encaminhar a avaliação para ${funcionario ? funcionario.nome : 'o colaborador'}? A partir de agora ele(a) passa a ver esta avaliação.`)) return;
+    if (!confirm(`Liberar a avaliação do ${avRotuloTri(avaliacao.trimestre)} para ${funcionario ? funcionario.nome : 'o colaborador'}?\n\nA partir de agora ele(a) vê esta avaliação (só esta) em "Minha ficha" e recebe uma notificação.`)) return;
     setSalvando(true);
     setErro('');
     try {
@@ -8983,9 +9112,33 @@ function AvEditorAvaliacao({
         encaminhadaEm: agoraIso,
         encaminhadaPorId: usuario.id,
         encaminhadaPorNome: usuario.nome || '-',
-        historico: [...(avaliacao.historico || []), hist('encaminhou a avaliação ao colaborador')]
+        historico: [...(avaliacao.historico || []), hist(avaliacao.encaminhadaEm ? 'liberou a versão retificada ao colaborador' : 'liberou a avaliação ao colaborador')]
       });
       const pub = avPublicacao(avaliacao, funcionario, config, metasNovas);
+      pub.liberadaEm = agoraIso;
+      pub.liberadaPorNome = usuario.nome || '';
+      if (avaliacao.encaminhadaEm) pub.retificadaEm = agoraIso;
+      // registros que embasaram a avaliação (só os citados nos itens) e faltas/atrasos considerados
+      const refs = new Set();
+      Object.values(avaliacao.conteudo || {}).forEach(v => Array.isArray(v) && v.forEach(i => (i && i.refs || []).forEach(x => refs.add(x))));
+      pub.registrosConsiderados = (registros || []).filter(r0 => refs.has(r0.id) && r0.status !== 'removido').sort((x, y) => String(x.dataOcorrido || '').localeCompare(String(y.dataOcorrido || ''))).map(r0 => ({
+        data: r0.dataOcorrido || '',
+        tipo: r0.tipoNome || '',
+        categoria: r0.categoria || '',
+        descricao: r0.descricao || ''
+      }));
+      const pt = avaliacao.pontualidade;
+      pub.pontualidade = pt ? {
+        faltas: pt.faltas || 0,
+        atrasos: pt.atrasos || 0,
+        minutos: pt.minutos || 0,
+        itens: (pt.itens || []).map(o => ({
+          tipo: o.tipo || '',
+          data: o.data || '',
+          minutos: o.minutos || 0,
+          obs: o.obs || ''
+        }))
+      } : null;
       if (avaliacao.feedbackEm) {
         pub.feedbackEm = avaliacao.feedbackEm;
         pub.compromissosFeedback = avaliacao.compromissosFeedback || '';
@@ -8995,18 +9148,18 @@ function AvEditorAvaliacao({
       lote.set(db.collection('notificacoes').doc(idNotif), {
         funcionarioId: avaliacao.funcionarioId,
         tipo: 'avaliacao',
-        titulo: 'Sua avaliação de desempenho está disponível',
-        texto: `A avaliação do ${avRotuloTri(avaliacao.trimestre)} foi encaminhada por ${usuario.nome || 'seu responsável'}. Abra em Avaliação → Minha ficha.`,
+        titulo: avaliacao.encaminhadaEm ? 'Sua avaliação foi atualizada' : 'Sua avaliação de desempenho está disponível',
+        texto: `A avaliação do ${avRotuloTri(avaliacao.trimestre)} foi liberada por ${usuario.nome || 'seu responsável'}. Abra em Avaliação → Minha ficha.`,
         abrirAba: 'avaliacoes',
         lida: false,
         criadoEm: firebase.firestore.FieldValue.serverTimestamp()
       });
       await lote.commit();
       enviarPushNotificacoes([idNotif]);
-      setMsg('✓ Avaliação encaminhada. O colaborador já pode ver.');
+      setMsg('✓ Avaliação liberada. O colaborador já pode ver em "Minha ficha".');
     } catch (err) {
       console.error(err);
-      setErro('Não consegui encaminhar. Nada foi alterado.');
+      setErro('Não consegui liberar. Nada foi alterado.');
     }
     setSalvando(false);
   }
@@ -9069,11 +9222,13 @@ function AvEditorAvaliacao({
     className: "av-sub"
   }, avRotuloTri(avaliacao.trimestre), " \xB7 ", /*#__PURE__*/React.createElement("span", {
     className: `av-status s-${avaliacao.status}`
-  }, AV_STATUS[avaliacao.status]), avaliacao.aprovadoPorNome && (avaliacao.status === 'aprovada' || avaliacao.status === 'feedback') ? ` · aprovada por ${avaliacao.aprovadoPorNome}` : '', avAguardandoEnvio(avaliacao) ? /*#__PURE__*/React.createElement("span", {
-    className: "av-trava"
-  }, "\uD83D\uDD12 Travada \u2014 ainda n\xE3o encaminhada ao colaborador") : avaliacao.encaminhadaEm ? /*#__PURE__*/React.createElement("span", {
+  }, AV_STATUS[avaliacao.status]), avaliacao.aprovadoPorNome && (avaliacao.status === 'aprovada' || avaliacao.status === 'feedback') ? ` · aprovada por ${avaliacao.aprovadoPorNome}` : '', /*#__PURE__*/React.createElement(AvSeloLiberacao, {
+    a: avaliacao
+  }), avaliacao.encaminhadaEm ? /*#__PURE__*/React.createElement("span", {
     className: "av-enviada"
-  }, "\uD83D\uDCE8 Encaminhada em ", quandoBrasilia(avaliacao.encaminhadaEm), avaliacao.encaminhadaPorNome ? ` por ${avaliacao.encaminhadaPorNome}` : '') : null)), /*#__PURE__*/React.createElement("button", {
+  }, "\uD83D\uDCE8 Liberada em ", quandoBrasilia(avaliacao.encaminhadaEm), avaliacao.encaminhadaPorNome ? ` por ${avaliacao.encaminhadaPorNome}` : '') : null, !podeAgir ? /*#__PURE__*/React.createElement("span", {
+    className: "av-enviada"
+  }, "\uD83D\uDC41 Somente visualiza\xE7\xE3o") : null)), /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn secundario pequeno",
     onClick: aoFechar
@@ -9261,7 +9416,7 @@ function AvEditorAvaliacao({
     key: i
   }, quandoBrasilia(h.em), " \u2014 ", h.porNome, " ", h.texto)))), aprovando && /*#__PURE__*/React.createElement("div", {
     className: "av-confirmar"
-  }, pendentesNota.length ? /*#__PURE__*/React.createElement(React.Fragment, null, "Antes de aprovar, confirme (ou deixe sem nota, com justificativa) os crit\xE9rios com sugest\xE3o: ", /*#__PURE__*/React.createElement("strong", null, pendentesNota.map(x => x.nome).join(', ')), ".") : /*#__PURE__*/React.createElement(React.Fragment, null, "Aprovar a avalia\xE7\xE3o de ", /*#__PURE__*/React.createElement("strong", null, funcionario ? funcionario.nome : ''), "? Ela fica travada como registro hist\xF3rico, mas ", /*#__PURE__*/React.createElement("strong", null, "o colaborador s\xF3 v\xEA depois que voc\xEA clicar em \u201CEncaminhar ao colaborador\u201D"), ". Corre\xE7\xF5es depois s\xF3 com justificativa."), /*#__PURE__*/React.createElement("div", {
+  }, pendentesNota.length ? /*#__PURE__*/React.createElement(React.Fragment, null, "Antes de aprovar, confirme (ou deixe sem nota, com justificativa) os crit\xE9rios com sugest\xE3o: ", /*#__PURE__*/React.createElement("strong", null, pendentesNota.map(x => x.nome).join(', ')), ".") : /*#__PURE__*/React.createElement(React.Fragment, null, "Aprovar a avalia\xE7\xE3o de ", /*#__PURE__*/React.createElement("strong", null, funcionario ? funcionario.nome : ''), "? Ela fica travada como registro hist\xF3rico, mas ", /*#__PURE__*/React.createElement("strong", null, "o colaborador s\xF3 v\xEA depois que voc\xEA clicar em \u201CLiberar avalia\xE7\xE3o\u201D"), ". Corre\xE7\xF5es depois s\xF3 com justificativa."), /*#__PURE__*/React.createElement("div", {
     className: "av-acoes-voz"
   }, !pendentesNota.length && /*#__PURE__*/React.createElement("button", {
     type: "button",
@@ -9364,13 +9519,13 @@ function AvEditorAvaliacao({
     className: "btn",
     onClick: () => setAprovando(true),
     disabled: salvando
-  }, "Aprovar\u2026")), !editavel && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("button", {
+  }, "Aprovar\u2026")), !editavel && /*#__PURE__*/React.createElement(React.Fragment, null, podeAgir && avaliacao.status !== 'rascunho' && avaliacao.status !== 'em_revisao' && /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn secundario",
     onClick: () => setCorrigindo({
       justificativa: ''
     })
-  }, "Corrigir\u2026"), avaliacao.status === 'aprovada' && /*#__PURE__*/React.createElement("button", {
+  }, "Corrigir\u2026"), podeAgir && avaliacao.status === 'aprovada' && /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn secundario",
     onClick: () => setFeedback({
@@ -9380,13 +9535,13 @@ function AvEditorAvaliacao({
   }, "Registrar feedback"), /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn",
-    onClick: () => avGerarPdf(avPublicacao(avaliacao, funcionario, config, (metas || []).filter(m => m.origemAvaliacaoId === avaliacao.id)), false, pdfFormacao)
-  }, "Gerar PDF"), avAguardandoEnvio(avaliacao) && /*#__PURE__*/React.createElement("button", {
+    onClick: () => avGerarPdf(avPublicacao(avaliacao, funcionario, config, (metas || []).filter(m => m.origemAvaliacaoId === avaliacao.id)), !(avaliacao.status === 'aprovada' || avaliacao.status === 'feedback'), pdfFormacao)
+  }, (avaliacao.status === 'aprovada' || avaliacao.status === 'feedback') ? "Gerar PDF" : "PDF preliminar"), podeAgir && avAguardandoEnvio(avaliacao) && /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn av-btn-encaminhar",
     onClick: encaminhar,
     disabled: salvando
-  }, "\uD83D\uDCE8 Encaminhar ao colaborador"))), ocAberta && /*#__PURE__*/React.createElement(AvModalOcorrencia, {
+  }, "\uD83D\uDCE8 Liberar avalia\xE7\xE3o"))), ocAberta && /*#__PURE__*/React.createElement(AvModalOcorrencia, {
     o: ocAberta,
     nomeFuncionario: funcionario ? funcionario.nome : avaliacao.funcionarioNome,
     aoFechar: () => setOcAberta(null)
@@ -9554,7 +9709,9 @@ function AvTrimestrais({
       "data-rotulo": "Situa\xE7\xE3o"
     }, /*#__PURE__*/React.createElement("span", {
       className: `av-status s-${status}`
-    }, AV_STATUS[status], avAguardandoEnvio(a) ? ' · 🔒 não encaminhada' : ''), a && a.media ? ` · média ${String(a.media).replace('.', ',')}` : ''), /*#__PURE__*/React.createElement("td", null, a ? /*#__PURE__*/React.createElement("button", {
+    }, AV_STATUS[status]), a && /*#__PURE__*/React.createElement(AvSeloLiberacao, {
+      a: a
+    }), a && a.media ? ` · média ${String(a.media).replace('.', ',')}` : ''), /*#__PURE__*/React.createElement("td", null, a ? /*#__PURE__*/React.createElement("button", {
       type: "button",
       className: "btn secundario pequeno",
       onClick: () => setAberta(a.id)
@@ -11014,156 +11171,368 @@ function AvMetas({
 }
 
 // ---- critérios e configurações
-// Quem é responsável por quem na avaliação. Só o Master altera; os outros veem.
-function AvResponsaveis({
+// ---- Fluxo de Avaliação (organograma). Só o Master altera; administradores veem. Gravar recalcula as permissões
+// (mapa/leitura) no mesmo documento — nenhuma avaliação, registro ou nota é alterado.
+function AvFluxoAvaliacao({
   usuario,
   funcionarios
 }) {
+  const h = React.createElement;
   const podeEditar = ehMaster(usuario);
-  const original = avResponsaveisAtual || {};
-  const [mapa, setMapa] = useState(() => JSON.parse(JSON.stringify(original)));
-  const [editando, setEditando] = useState(false);
-  const [salvando, setSalvando] = useState(false);
-  const [msg, setMsg] = useState('');
-  const [novo, setNovo] = useState('');
   const ativos = (funcionarios || []).filter(f => !motivoSemAcesso(f)).sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
   const nome = id => (funcionarios || []).find(f => f.id === id)?.nome || '(desativado)';
   const masters = ativos.filter(f => f.perfil === 'master');
-  const lista = editando ? mapa : original;
-  const responsaveis = Object.keys(lista).filter(id => (lista[id] || []).length || editando).sort((a, b) => nome(a).localeCompare(nome(b), 'pt-BR'));
-  const alternar = (rid, fid) => setMapa(m => {
-    const atual = m[rid] || [];
+  const pessoas = ativos.filter(f => f.perfil !== 'master');
+  const admins = pessoas.filter(f => ehAdministrador(f));
+  const doDoc = () => {
+    const d = avResponsaveisAtual || {};
+    let linhas = Array.isArray(d.linhas) ? d.linhas : null;
+    if (!linhas) linhas = Object.entries(d.mapa || {}).map(([r, ids], i) => ({
+      id: 'l' + i,
+      nome: `Linha de ${nome(r)}`,
+      responsaveis: [r],
+      colaboradores: (ids || []).map(id => ({
+        id,
+        responsaveis: [r]
+      })),
+      verEntreSi: false,
+      permissoes: {}
+    }));
     return {
-      ...m,
-      [rid]: atual.includes(fid) ? atual.filter(x => x !== fid) : [...atual, fid]
+      linhas: JSON.parse(JSON.stringify(linhas)),
+      verTodos: [...(d.verTodos || [])]
+    };
+  };
+  const [ed, setEd] = useState(null); // null = visualizando
+  const [salvando, setSalvando] = useState(false);
+  const [msg, setMsg] = useState('');
+  const dados = ed || doDoc();
+  const editando = !!ed;
+  const mudarLinha = (i, f) => setEd(e => ({
+    ...e,
+    linhas: e.linhas.map((l, j) => j === i ? f({
+      ...l
+    }) : l)
+  }));
+  const mover = (i, d) => setEd(e => {
+    const ls = e.linhas.slice();
+    const j = i + d;
+    if (j < 0 || j >= ls.length) return e;
+    [ls[i], ls[j]] = [ls[j], ls[i]];
+    return {
+      ...e,
+      linhas: ls
     };
   });
+  const derivado = avDerivarFluxo(dados.linhas);
   async function salvar() {
     setSalvando(true);
     setMsg('');
     try {
-      const limpo = {};
-      Object.entries(mapa).forEach(([k, v]) => {
-        const ids = [...new Set((v || []).filter(x => x && x !== k))].slice(0, 30);
-        if (ids.length) limpo[k] = ids;
-      });
+      const linhas = ed.linhas.map(l => ({
+        id: l.id,
+        nome: String(l.nome || '').trim() || 'Linha',
+        responsaveis: [...new Set(l.responsaveis || [])],
+        colaboradores: (l.colaboradores || []).filter(c => !(l.responsaveis || []).includes(c.id)).map(c => ({
+          id: c.id,
+          responsaveis: (c.responsaveis || []).filter(r => (l.responsaveis || []).includes(r))
+        })),
+        verEntreSi: !!l.verEntreSi,
+        permissoes: l.permissoes || {}
+      }));
+      const {
+        mapa,
+        leitura
+      } = avDerivarFluxo(linhas);
+      const grandes = Object.entries(leitura).filter(([, v]) => v.length > 30);
+      if (grandes.length) {
+        setMsg(`${nome(grandes[0][0])} ficaria vendo mais de 30 pessoas. Divida em linhas menores ou marque-o como administrador que vê tudo.`);
+        setSalvando(false);
+        return;
+      }
+      const verTodos = ed.verTodos.filter(id => admins.some(a => a.id === id));
       await db.collection('avaliacaoConfig').doc('responsaveis').set({
-        mapa: limpo,
+        linhas,
+        verTodos,
+        mapa,
+        leitura,
+        ativo: Object.keys(mapa).length > 0 || verTodos.length > 0,
         atualizadoEm: new Date().toISOString(),
         atualizadoPorNome: usuario.nome || '-'
       });
-      setEditando(false);
-      setMsg('✓ Responsáveis salvos.');
+      setEd(null);
+      setMsg('✓ Fluxo salvo. As permissões já valem.');
     } catch (err) {
       console.error(err);
       setMsg('Não consegui salvar. Nada foi alterado.');
     }
     setSalvando(false);
   }
-  return /*#__PURE__*/React.createElement("div", {
-    className: "av-cartao av-responsaveis",
-    style: {
-      marginBottom: 16
-    }
-  }, /*#__PURE__*/React.createElement("div", {
+  const caixa = (id, extra, aoRemover, cls) => h("div", {
+    key: id,
+    className: `fx-caixa ${cls || ''}`
+  }, h("div", {
+    className: "fx-caixa-nome"
+  }, nome(id), editando && aoRemover && h("button", {
+    type: "button",
+    className: "fx-x",
+    onClick: aoRemover,
+    "aria-label": `Remover ${nome(id)}`
+  }, "×")), extra);
+  const selecionar = (rotulo, opcoes, aoEscolher) => h("select", {
+    className: "fx-add",
+    value: "",
+    onChange: e => e.target.value && aoEscolher(e.target.value),
+    "aria-label": rotulo
+  }, h("option", {
+    value: ""
+  }, rotulo), opcoes.map(f => h("option", {
+    key: f.id,
+    value: f.id
+  }, f.nome)));
+  return h("div", {
+    className: "av-responsaveis fx"
+  }, h("div", {
     className: "av-resp-cab"
-  }, /*#__PURE__*/React.createElement("span", null, "👥 Respons\xE1veis pela avalia\xE7\xE3o"), podeEditar && !editando && /*#__PURE__*/React.createElement("button", {
+  }, h("span", null, "🧭 Fluxo de Avalia\xE7\xE3o"), podeEditar && !editando && h("button", {
     type: "button",
     className: "btn secundario pequeno",
     onClick: () => {
-      setMapa(JSON.parse(JSON.stringify(avResponsaveisAtual || {})));
-      setEditando(true);
+      setEd(doDoc());
       setMsg('');
     }
-  }, "Editar respons\xE1veis")), /*#__PURE__*/React.createElement("div", {
+  }, "Editar fluxo")), h("div", {
     className: "av-dica",
     style: {
-      margin: '6px 0 10px'
+      margin: '6px 0 12px'
     }
-  }, masters.map(m => m.nome).join(', ') || 'O Master', " (Master) avalia todos. Cada respons\xE1vel s\xF3 v\xEA e avalia os colaboradores marcados para ele — inclusive administradores.", !avResponsaveisAtual && !editando ? ' Ainda não configurado: por enquanto, Master e administradores avaliam todos.' : '', !podeEditar ? ' Só o Master altera esta lista.' : ''), responsaveis.map(rid => /*#__PURE__*/React.createElement("div", {
-    key: rid,
-    className: "av-resp-linha"
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "av-resp-cab"
-  }, /*#__PURE__*/React.createElement("span", null, nome(rid), " ", /*#__PURE__*/React.createElement("span", {
-    style: {
-      fontWeight: 400,
-      color: 'var(--texto-fraco)',
-      fontSize: 12
-    }
-  }, "\xE9 respons\xE1vel por ", (lista[rid] || []).length)), editando && /*#__PURE__*/React.createElement("button", {
-    type: "button",
-    className: "btn perigo-texto pequeno",
-    onClick: () => setMapa(m => {
-      const x = {
-        ...m
-      };
-      delete x[rid];
-      return x;
-    })
-  }, "remover")), /*#__PURE__*/React.createElement("div", {
+  }, "Cada respons\xE1vel avalia s\xF3 os colaboradores ligados a ele. Ver as avalia\xE7\xF5es de outro respons\xE1vel da mesma linha s\xF3 com permiss\xE3o. O colaborador v\xEA apenas a pr\xF3pria avalia\xE7\xE3o, depois de liberada.", !avResponsaveisAtual && !editando ? ' Fluxo ainda não configurado: por enquanto Master e administradores avaliam todos.' : '', !podeEditar ? ' Só o Master altera o fluxo.' : ''), h("div", {
+    className: "fx-topo"
+  }, h("div", {
+    className: "fx-caixa fx-master"
+  }, h("div", {
+    className: "fx-caixa-nome"
+  }, "👑 ", masters.map(m => m.nome).join(', ') || 'Master'), h("div", {
+    className: "fx-sub"
+  }, "Master \xB7 v\xEA e avalia todos")), h("div", {
+    className: "fx-vertodos"
+  }, h("div", {
+    className: "fx-sub"
+  }, "Administradores que veem todas as avalia\xE7\xF5es (s\xF3 visualiza\xE7\xE3o):"), h("div", {
     className: "av-resp-chips"
-  }, (editando ? ativos.filter(f => f.id !== rid && f.perfil !== 'master') : (lista[rid] || []).map(id => ({
-    id,
-    nome: nome(id)
-  }))).map(f => {
-    const on = (lista[rid] || []).includes(f.id);
-    return editando ? /*#__PURE__*/React.createElement("button", {
-      key: f.id,
+  }, (editando ? admins : admins.filter(a => dados.verTodos.includes(a.id))).map(a => {
+    const on = dados.verTodos.includes(a.id);
+    return editando ? h("button", {
+      key: a.id,
       type: "button",
       className: `av-resp-chip ${on ? 'on' : ''}`,
       "aria-pressed": on,
-      onClick: () => alternar(rid, f.id)
-    }, on ? '✓ ' : '', f.nome) : /*#__PURE__*/React.createElement("span", {
-      key: f.id,
+      onClick: () => setEd(e => ({
+        ...e,
+        verTodos: on ? e.verTodos.filter(x => x !== a.id) : [...e.verTodos, a.id]
+      }))
+    }, on ? '✓ ' : '', a.nome) : h("span", {
+      key: a.id,
       className: "av-resp-chip on"
-    }, f.nome);
-  })))), editando && /*#__PURE__*/React.createElement("div", {
+    }, a.nome);
+  }), !editando && !dados.verTodos.length && h("span", {
+    className: "fx-sub"
+  }, "nenhum")))), dados.linhas.length === 0 && !editando && h("div", {
+    className: "av-vazio"
+  }, "Nenhuma linha de responsabilidade criada."), dados.linhas.map((l, i) => {
+    const resps = l.responsaveis || [];
+    const pode = (a, b) => l.permissoes && typeof l.permissoes[`${a}__${b}`] === 'boolean' ? l.permissoes[`${a}__${b}`] : !!l.verEntreSi;
+    const usados = new Set([...resps, ...(l.colaboradores || []).map(c => c.id)]);
+    return h("div", {
+      key: l.id,
+      className: "fx-linha"
+    }, h("div", {
+      className: "fx-linha-cab"
+    }, editando ? h("input", {
+      value: l.nome || '',
+      onChange: e => mudarLinha(i, x => ({
+        ...x,
+        nome: e.target.value
+      })),
+      placeholder: "Nome da linha (ex.: Eletr\xF4nica)",
+      "aria-label": "Nome da linha"
+    }) : h("strong", null, l.nome || 'Linha'), editando && h("span", {
+      className: "fx-linha-acoes"
+    }, h("button", {
+      type: "button",
+      className: "btn secundario pequeno",
+      onClick: () => mover(i, -1),
+      disabled: i === 0,
+      "aria-label": "Subir linha"
+    }, "↑"), h("button", {
+      type: "button",
+      className: "btn secundario pequeno",
+      onClick: () => mover(i, 1),
+      disabled: i === dados.linhas.length - 1,
+      "aria-label": "Descer linha"
+    }, "↓"), h("button", {
+      type: "button",
+      className: "btn perigo-texto pequeno",
+      onClick: () => confirm(`Remover a linha "${l.nome || 'Linha'}"? Só muda quem avalia quem — nenhuma avaliação é apagada.`) && setEd(e => ({
+        ...e,
+        linhas: e.linhas.filter((_, j) => j !== i)
+      }))
+    }, "remover linha"))), h("div", {
+      className: "fx-rotulo"
+    }, "Respons\xE1veis"), h("div", {
+      className: "fx-nivel"
+    }, resps.map(r => caixa(r, null, () => mudarLinha(i, x => ({
+      ...x,
+      responsaveis: resps.filter(y => y !== r),
+      colaboradores: (x.colaboradores || []).map(c => ({
+        ...c,
+        responsaveis: (c.responsaveis || []).filter(y => y !== r)
+      }))
+    })), 'fx-resp')), editando && selecionar('+ respons\xE1vel', pessoas.filter(f => !usados.has(f.id)), id => mudarLinha(i, x => ({
+      ...x,
+      responsaveis: [...resps, id],
+      colaboradores: (x.colaboradores || []).map(c => ({
+        ...c,
+        responsaveis: [...(c.responsaveis || []), id]
+      }))
+    })))), h("div", {
+      className: "fx-conector",
+      "aria-hidden": "true"
+    }), h("div", {
+      className: "fx-rotulo"
+    }, "Colaboradores"), h("div", {
+      className: "fx-nivel"
+    }, (l.colaboradores || []).map(c => caixa(c.id, resps.length > 1 ? h("div", {
+      className: "fx-vinculos"
+    }, h("span", {
+      className: "fx-sub"
+    }, "avaliado por:"), resps.map(r => {
+      const on = (c.responsaveis || []).includes(r);
+      return editando ? h("button", {
+        key: r,
+        type: "button",
+        className: `av-resp-chip ${on ? 'on' : ''}`,
+        "aria-pressed": on,
+        onClick: () => mudarLinha(i, x => ({
+          ...x,
+          colaboradores: x.colaboradores.map(y => y.id === c.id ? {
+            ...y,
+            responsaveis: on ? (y.responsaveis || []).filter(z => z !== r) : [...(y.responsaveis || []), r]
+          } : y)
+        }))
+      }, on ? '✓ ' : '', avPrimeiroNome({
+        nome: nome(r)
+      })) : on ? h("span", {
+        key: r,
+        className: "av-resp-chip on"
+      }, avPrimeiroNome({
+        nome: nome(r)
+      })) : null;
+    })) : null, () => mudarLinha(i, x => ({
+      ...x,
+      colaboradores: x.colaboradores.filter(y => y.id !== c.id)
+    })))), editando && selecionar('+ colaborador', pessoas.filter(f => !usados.has(f.id)), id => mudarLinha(i, x => ({
+      ...x,
+      colaboradores: [...(x.colaboradores || []), {
+        id,
+        responsaveis: [...resps]
+      }]
+    })))), resps.length > 1 && h("div", {
+      className: "fx-perm"
+    }, h("label", {
+      className: "fp-check"
+    }, h("input", {
+      type: "checkbox",
+      disabled: !editando,
+      checked: !!l.verEntreSi,
+      onChange: e => mudarLinha(i, x => ({
+        ...x,
+        verEntreSi: e.target.checked
+      }))
+    }), " Permitir que os respons\xE1veis desta linha visualizem as avalia\xE7\xF5es uns dos outros?"), h("div", {
+      className: "fx-sub",
+      style: {
+        margin: '4px 0'
+      }
+    }, "Ajuste individual (vale mais que a op\xE7\xE3o da linha):"), resps.map(a => resps.filter(b => b !== a).map(b => {
+      const k = `${a}__${b}`;
+      const v = l.permissoes && typeof l.permissoes[k] === 'boolean' ? String(l.permissoes[k]) : '';
+      return h("div", {
+        key: k,
+        className: "fx-par"
+      }, h("span", null, avPrimeiroNome({
+        nome: nome(a)
+      }), " v\xEA as avalia\xE7\xF5es dos colaboradores de ", avPrimeiroNome({
+        nome: nome(b)
+      }), ":"), h("select", {
+        value: v,
+        disabled: !editando,
+        onChange: e => mudarLinha(i, x => {
+          const pm = {
+            ...(x.permissoes || {})
+          };
+          if (e.target.value === '') delete pm[k];else pm[k] = e.target.value === 'true';
+          return {
+            ...x,
+            permissoes: pm
+          };
+        }),
+        "aria-label": `Permiss\xE3o de ${nome(a)} sobre ${nome(b)}`
+      }, h("option", {
+        value: ""
+      }, `Padrão da linha (${l.verEntreSi ? 'liberado' : 'bloqueado'})`), h("option", {
+        value: "true"
+      }, "Liberado"), h("option", {
+        value: "false"
+      }, "Bloqueado")), h("strong", {
+        className: pode(a, b) ? 'fx-ok' : 'fx-nao'
+      }, pode(a, b) ? 'pode ver' : 'não vê'));
+    }))));
+  }), editando && h("button", {
+    type: "button",
+    className: "btn secundario",
+    style: {
+      marginTop: 8
+    },
+    onClick: () => setEd(e => ({
+      ...e,
+      linhas: [...e.linhas, {
+        id: 'l' + Date.now().toString(36),
+        nome: '',
+        responsaveis: [],
+        colaboradores: [],
+        verEntreSi: false,
+        permissoes: {}
+      }]
+    }))
+  }, "+ Nova linha de responsabilidade"), h("details", {
+    className: "fx-resumo"
+  }, h("summary", null, "Resumo das permiss\xF5es"), Object.keys({
+    ...derivado.mapa,
+    ...derivado.leitura
+  }).sort((a, b) => nome(a).localeCompare(nome(b), 'pt-BR')).map(r => h("div", {
+    key: r,
+    className: "fx-sub"
+  }, h("strong", null, nome(r)), ": avalia ", (derivado.mapa[r] || []).map(nome).join(', ') || 'ninguém', (derivado.leitura[r] || []).filter(x => !(derivado.mapa[r] || []).includes(x)).length ? ` · também vê ${(derivado.leitura[r] || []).filter(x => !(derivado.mapa[r] || []).includes(x)).map(nome).join(', ')}` : '')), dados.verTodos.length > 0 && h("div", {
+    className: "fx-sub"
+  }, h("strong", null, dados.verTodos.map(nome).join(', ')), ": v\xEA todas as avalia\xE7\xF5es")), editando && h("div", {
     style: {
       display: 'flex',
       gap: 8,
-      flexWrap: 'wrap',
-      alignItems: 'center',
-      marginTop: 8
+      justifyContent: 'flex-end',
+      marginTop: 10,
+      flexWrap: 'wrap'
     }
-  }, /*#__PURE__*/React.createElement("select", {
-    value: novo,
-    onChange: e => setNovo(e.target.value),
-    style: {
-      flex: '1 1 200px',
-      margin: 0
-    },
-    "aria-label": "Adicionar respons\xE1vel"
-  }, /*#__PURE__*/React.createElement("option", {
-    value: ""
-  }, "+ Adicionar respons\xE1vel…"), ativos.filter(f => f.perfil !== 'master' && !(f.id in mapa)).map(f => /*#__PURE__*/React.createElement("option", {
-    key: f.id,
-    value: f.id
-  }, f.nome))), /*#__PURE__*/React.createElement("button", {
+  }, h("button", {
     type: "button",
-    className: "btn secundario pequeno",
-    disabled: !novo,
-    onClick: () => {
-      setMapa(m => ({
-        ...m,
-        [novo]: []
-      }));
-      setNovo('');
-    }
-  }, "Adicionar"), /*#__PURE__*/React.createElement("span", {
-    style: {
-      flex: 1
-    }
-  }), /*#__PURE__*/React.createElement("button", {
+    className: "btn secundario",
+    onClick: () => setEd(null)
+  }, "Cancelar"), h("button", {
     type: "button",
-    className: "btn secundario pequeno",
-    onClick: () => setEditando(false)
-  }, "Cancelar"), /*#__PURE__*/React.createElement("button", {
-    type: "button",
-    className: "btn pequeno",
+    className: "btn",
     disabled: salvando,
     onClick: salvar
-  }, salvando ? 'Salvando…' : 'Salvar responsáveis')), msg && /*#__PURE__*/React.createElement("div", {
+  }, salvando ? 'Salvando…' : 'Salvar fluxo')), msg && h("div", {
     className: msg.startsWith('✓') ? 'av-ok' : 'av-erro'
   }, msg));
 }
@@ -11505,7 +11874,7 @@ function AvMinhas({
     className: "av-vazio"
   }, "Carregando\u2026") : lista.length === 0 ? /*#__PURE__*/React.createElement("div", {
     className: "av-vazio"
-  }, "Voc\xEA ainda n\xE3o tem avalia\xE7\xF5es aprovadas.") : /*#__PURE__*/React.createElement("div", {
+  }, "Nenhuma avalia\xE7\xE3o liberada ainda. Ela aparece aqui quando o seu respons\xE1vel liberar.") : /*#__PURE__*/React.createElement("div", {
     className: "av-tabela-wrap"
   }, /*#__PURE__*/React.createElement("table", {
     className: "av-tabela"
@@ -11515,7 +11884,9 @@ function AvMinhas({
     "data-rotulo": "Per\xEDodo"
   }, avRotuloTri(a.trimestre)), /*#__PURE__*/React.createElement("td", {
     "data-rotulo": "M\xE9dia"
-  }, a.media ? String(a.media).replace('.', ',') : '—'), /*#__PURE__*/React.createElement("td", {
+  }, a.media ? String(a.media).replace('.', ',') : '—', a.media ? /*#__PURE__*/React.createElement(React.Fragment, null, " ", /*#__PURE__*/React.createElement(AvEstrelas, {
+    nota: a.media
+  })) : null), /*#__PURE__*/React.createElement("td", {
     "data-rotulo": "Feedback"
   }, a.feedbackEm ? formatarDataBr(a.feedbackEm) : 'Ainda não realizado'), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("button", {
     type: "button",
@@ -11543,7 +11914,13 @@ function AvMinhas({
     type: "button",
     className: "btn secundario pequeno",
     onClick: () => setAberta(null)
-  }, "Fechar")), /*#__PURE__*/React.createElement("p", {
+  }, "Fechar")), /*#__PURE__*/React.createElement("div", {
+    className: "av-minha-nota"
+  }, /*#__PURE__*/React.createElement("strong", null, "Nota final: ", p.media ? String(p.media).replace('.', ',') : '—'), " ", p.media ? /*#__PURE__*/React.createElement(AvEstrelas, {
+    nota: p.media
+  }) : null, /*#__PURE__*/React.createElement("div", {
+    className: "av-dica"
+  }, p.liberadaEm ? `Liberada em ${quandoBrasilia(p.liberadaEm)}${p.liberadaPorNome ? ' por ' + p.liberadaPorNome : ''}` : '', p.retificadaEm ? ' · versão retificada' : '')), /*#__PURE__*/React.createElement("p", {
     className: "av-texto"
   }, p.resumo), [['pontosPositivos', 'Pontos positivos'], ['melhorias', 'Oportunidades de melhoria'], ['evolucao', 'Evolução'], ['compromissos', 'Compromissos'], ['planoDesenvolvimento', 'Plano de desenvolvimento']].map(([k, t]) => (p[k] || []).length ? /*#__PURE__*/React.createElement("div", {
     key: k
@@ -11563,7 +11940,19 @@ function AvMinhas({
     className: "av-secao-titulo"
   }, "Coment\xE1rios do avaliador"), /*#__PURE__*/React.createElement("p", {
     className: "av-texto"
-  }, p.comentariosAvaliador))), !soAvaliacoes && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
+  }, p.comentariosAvaliador)), p.pontualidade && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
+    className: "av-secao-titulo"
+  }, "Faltas e atrasos considerados"), /*#__PURE__*/React.createElement("div", null, avPlural(p.pontualidade.faltas, 'falta', 'faltas'), " \xB7 ", avPlural(p.pontualidade.atrasos, 'atraso', 'atrasos'), p.pontualidade.minutos ? ` (${avMinTxt(p.pontualidade.minutos)})` : ''), (p.pontualidade.itens || []).length > 0 && /*#__PURE__*/React.createElement("ul", {
+    className: "av-lista"
+  }, p.pontualidade.itens.map((o, i) => /*#__PURE__*/React.createElement("li", {
+    key: i
+  }, formatarDataBr(o.data), " \xB7 ", o.tipo === 'atraso' ? `atraso${o.minutos ? ' de ' + avMinTxt(o.minutos) : ''}` : 'falta', o.obs ? ` · ${o.obs}` : '')))), (p.registrosConsiderados || []).length > 0 && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
+    className: "av-secao-titulo"
+  }, "Registros considerados na avalia\xE7\xE3o"), /*#__PURE__*/React.createElement("ul", {
+    className: "av-lista"
+  }, p.registrosConsiderados.map((x, i) => /*#__PURE__*/React.createElement("li", {
+    key: i
+  }, x.data ? formatarDataBr(x.data) + ' · ' : '', [x.tipo, x.categoria].filter(Boolean).join(' · '), x.tipo || x.categoria ? ': ' : '', x.descricao))))), !soAvaliacoes && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
     className: "av-secao-titulo"
   }, "Minhas metas"), metas.length === 0 ? /*#__PURE__*/React.createElement("div", {
     className: "av-vazio"
@@ -11713,7 +12102,7 @@ function AvEquipe({
     inicio,
     fim
   } = avLimites(tri);
-  const cartoes = avFuncionariosAvaliaveis(usuario, funcionarios).map(f => avSituacao(f, tri, avaliacoes, registros, config, ocorrencias));
+  const cartoes = avFuncionariosVisiveis(usuario, funcionarios).map(f => avSituacao(f, tri, avaliacoes, registros, config, ocorrencias));
   const avaliados = cartoes.filter(c => c.avaliado).length;
   const termo = avSemAcento(busca.trim());
   const visiveis = cartoes.filter(c => (!termo || avSemAcento(`${c.f.nome} ${c.f.cargo || ''}`).includes(termo)) && (filtro === 'todos' || (filtro === 'avaliados' ? c.avaliado : !c.avaliado)));
@@ -11946,7 +12335,7 @@ function AvPerfilColaborador({
     type: "button",
     className: "av-voltar",
     onClick: () => ir(null)
-  }, "\u2039 ", avPrimeiroNome(f)), /*#__PURE__*/React.createElement("h3", null, titulo ? `${titulo[1]} ${titulo[2]}` : extra ? `${extra[0]} ${extra[1]}` : '')), secao === 'registros' && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
+  }, "\u2039 ", avPrimeiroNome(f)), /*#__PURE__*/React.createElement("h3", null, titulo ? `${titulo[1]} ${titulo[2]}` : extra ? `${extra[0]} ${extra[1]}` : '')), secao === 'registros' && /*#__PURE__*/React.createElement(React.Fragment, null, avPodeAvaliar(usuario, f) && /*#__PURE__*/React.createElement("div", {
     className: "av-botoes-rapidos"
   }, /*#__PURE__*/React.createElement("button", {
     type: "button",
@@ -12122,7 +12511,7 @@ function AvPerfilVisao({
     className: "av-visao"
   }, /*#__PURE__*/React.createElement(Item, {
     rotulo: `Avaliação — ${avRotuloTri(tri)}`,
-    valor: s.a ? AV_STATUS[s.status] + (avAguardandoEnvio(s.a) ? ' · 🔒 não encaminhada' : '') : s.status === 'em_formacao' ? 'Trimestre em andamento' : 'Ainda não gerada',
+    valor: s.a ? AV_STATUS[s.status] + (avEstadoLiberacao(s.a) && avEstadoLiberacao(s.a).k !== 'liberada' ? ' · 🔒 não liberada' : ' · liberada') : s.status === 'em_formacao' ? 'Trimestre em andamento' : 'Ainda não gerada',
     sub: s.nota != null ? `nota ${avNum1(s.nota)}/5` : '',
     ir: "avaliacoes"
   }), /*#__PURE__*/React.createElement(Item, {
@@ -12151,7 +12540,7 @@ function AvPerfilVisao({
     ir: "cursos"
   })), s.registros.length < AV_MIN_EVIDENCIAS && /*#__PURE__*/React.createElement("div", {
     className: "av-dica"
-  }, "Poucos registros no trimestre (", s.registros.length, "). Avalia\xE7\xF5es com menos de ", AV_MIN_EVIDENCIAS, " registros ficam marcadas como \u201Cevid\xEAncias insuficientes\u201D."), /*#__PURE__*/React.createElement("div", {
+  }, "Poucos registros no trimestre (", s.registros.length, "). Avalia\xE7\xF5es com menos de ", AV_MIN_EVIDENCIAS, " registros ficam marcadas como \u201Cevid\xEAncias insuficientes\u201D."), avPodeAvaliar(usuario, f) && /*#__PURE__*/React.createElement("div", {
     className: "av-botoes-rapidos"
   }, /*#__PURE__*/React.createElement("button", {
     type: "button",
@@ -12230,7 +12619,9 @@ function AvPerfilAvaliacoes({
       "data-rotulo": "Situa\xE7\xE3o"
     }, /*#__PURE__*/React.createElement("span", {
       className: `av-status s-${st.status}`
-    }, AV_STATUS[st.status], avAguardandoEnvio(st.a) ? ' · 🔒 não encaminhada' : ''), st.a && st.a.media ? ` · média ${String(st.a.media).replace('.', ',')}` : ''), /*#__PURE__*/React.createElement("td", null, st.a ? /*#__PURE__*/React.createElement("button", {
+    }, AV_STATUS[st.status]), st.a && /*#__PURE__*/React.createElement(AvSeloLiberacao, {
+      a: st.a
+    }), st.a && st.a.media ? ` · média ${String(st.a.media).replace('.', ',')}` : ''), /*#__PURE__*/React.createElement("td", null, st.a ? /*#__PURE__*/React.createElement("button", {
       type: "button",
       className: "btn secundario pequeno",
       onClick: () => setAberta(st.a.id)
@@ -12331,7 +12722,7 @@ function AvPainelGeral({
 }) {
   const [lista, setLista] = useState(null); // registros | metas | trimestrais
   const ocorrencias = useAvOcorrencias();
-  const avaliaveis = avFuncionariosAvaliaveis(usuario, funcionarios);
+  const avaliaveis = avFuncionariosVisiveis(usuario, funcionarios);
   const cartoes = avaliaveis.map(f => avSituacao(f, tri, avaliacoes, registros, config, ocorrencias));
   const avaliados = cartoes.filter(c => c.avaliado);
   const comNota = avaliados.filter(c => c.nota != null);
@@ -12371,7 +12762,7 @@ function AvPainelGeral({
     type: "button",
     className: "av-voltar",
     onClick: () => setLista(null)
-  }, "\u2039 Painel da equipe"), /*#__PURE__*/React.createElement("h3", null, lista === 'registros' ? 'Todos os registros' : lista === 'metas' ? 'Todas as metas' : lista === 'pdfs' ? 'PDFs das avaliações' : 'Avaliações da equipe por trimestre')), lista === 'registros' && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
+  }, "\u2039 Painel da equipe"), /*#__PURE__*/React.createElement("h3", null, lista === 'registros' ? 'Todos os registros' : lista === 'metas' ? 'Todas as metas' : lista === 'pdfs' ? 'PDFs das avaliações' : 'Avaliações da equipe por trimestre')), lista === 'registros' && /*#__PURE__*/React.createElement(React.Fragment, null, avFuncionariosAvaliaveis(usuario, funcionarios).length > 0 && /*#__PURE__*/React.createElement("div", {
     className: "av-botoes-rapidos"
   }, /*#__PURE__*/React.createElement("button", {
     type: "button",
@@ -12591,7 +12982,7 @@ function AbaAvaliacoes({
     aoRegistrar: setRegistrando
   }), tela.nome === 'config' && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
     className: "av-secao-cab"
-  }, /*#__PURE__*/React.createElement("h3", null, "\u2699\uFE0F Configura\xE7\xF5es da avalia\xE7\xE3o")), /*#__PURE__*/React.createElement(AvResponsaveis, {
+  }, /*#__PURE__*/React.createElement("h3", null, "\u2699\uFE0F Configura\xE7\xF5es da avalia\xE7\xE3o")), /*#__PURE__*/React.createElement(AvFluxoAvaliacao, {
     usuario: usuario,
     funcionarios: lista
   }), /*#__PURE__*/React.createElement(AvConfiguracoes, {

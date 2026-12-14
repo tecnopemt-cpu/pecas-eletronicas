@@ -279,12 +279,21 @@ service cloud.firestore {
     // (papel() avalia a conta uma vez só: as regras têm limite de expressões por pedido)
     function papel() { return ativo() ? perfil() : ''; }
     function respPath() { return /databases/$(database)/documents/avaliacaoConfig/responsaveis; }
-    function semResp() { return !exists(respPath()) || get(respPath()).data.get('mapa', {}).size() == 0; }
+    // Fluxo de Avaliação: mapa = quem cada responsável avalia; leitura = quem vê (os dele + de outros responsáveis
+    // da linha, quando liberado); verTodos = administradores que veem tudo. Sem fluxo ativo: como antes.
+    function semResp() {
+      return !exists(respPath()) || (get(respPath()).data.get('ativo', false) != true && get(respPath()).data.get('mapa', {}).size() == 0);
+    }
     function respLista() { return get(respPath()).data.get('mapa', {}).get(fid(), []); }
+    function leLista() {
+      let d = get(respPath()).data;
+      return d.get('leitura', d.get('mapa', {})).get(fid(), []);
+    }
+    function veTodos(p) { return p == 'administrador' && fid() in get(respPath()).data.get('verTodos', []); }
     function perfilDe(fidAlvo) { return get(/databases/$(database)/documents/funcionarios/$(fidAlvo)).data.get('perfil', 'funcionario'); }
     function gestor() {
       let p = papel();
-      return p == 'master' || (p != '' && (semResp() ? p == 'administrador' : respLista().size() > 0));
+      return p == 'master' || (p != '' && (semResp() ? p == 'administrador' : (respLista().size() > 0 || leLista().size() > 0 || veTodos(p))));
     }
     // ninguém avalia a si mesmo; administrador não avalia o Master; com responsáveis, só a própria lista
     // (usado sempre junto com gestor())
@@ -295,7 +304,7 @@ service cloud.firestore {
     // leitura da gestão: os da própria lista (sem mapa: administradores leem tudo, como antes)
     function gestorLe(fidAlvo) {
       let p = papel();
-      return p == 'master' || (p != '' && (semResp() ? p == 'administrador' : fidAlvo in respLista()));
+      return p == 'master' || (p != '' && (semResp() ? p == 'administrador' : (fidAlvo in leLista() || veTodos(p))));
     }
     function registrosVisiveis() {
       return exists(/databases/$(database)/documents/avaliacaoConfig/geral)
@@ -414,8 +423,14 @@ service cloud.firestore {
       return p == 'master' || (p == 'administrador' && fidAlvo == fid())
         || (p != '' && (semResp() ? p == 'administrador' : fidAlvo in respLista()) && perfilDe(fidAlvo) != 'master');
     }
+    // leitura (cursos, certificados, resumo): também quem só acompanha pelo fluxo
+    function gestorVe(fidAlvo) {
+      let p = papel();
+      return p == 'master' || (p == 'administrador' && fidAlvo == fid())
+        || (p != '' && (semResp() ? p == 'administrador' && perfilDe(fidAlvo) != 'master' : (fidAlvo in leLista() || veTodos(p))));
+    }
     function cuidaDe(fidAlvo) { return (ativo() && fidAlvo == fid()) || gestorDe(fidAlvo); }
-    function podeVer(fidAlvo) { return backup() || (ativo() && fidAlvo == fid()) || gestorDe(fidAlvo); }
+    function podeVer(fidAlvo) { return backup() || (ativo() && fidAlvo == fid()) || gestorVe(fidAlvo); }
     match /cursosProfissionais/{id} {
       allow write: if restauracao();
       allow read: if podeVer(resource.data.funcionarioId);
