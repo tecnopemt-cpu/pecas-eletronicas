@@ -9502,9 +9502,10 @@ function AvEditorAvaliacao({
     className: "btn secundario",
     onClick: regenerar,
     disabled: salvando
-  }, "Montar de novo pelos registros"), ehMaster(usuario) && /*#__PURE__*/React.createElement("button", {
+  }, "Montar de novo pelos registros"), /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn secundario",
+    title: "Gera o PDF com o que est\xE1 na tela agora (marcado como PRELIMINAR). N\xE3o grava nem libera nada.",
     onClick: () => avGerarPdf(avPublicacao({
       ...av,
       aprovadoPorNome: ''
