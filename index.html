@@ -1953,6 +1953,8 @@
 .av-selo-liberada{background:var(--verde-bg,#e6f4ea);color:var(--verde,#1e7a3c)}
 .av-selo-privada{background:var(--fundo);color:var(--texto-fraco);border:1px solid var(--borda)}
 .av-minha-nota{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0}
+.av-confirma-exclusao{border:1px solid var(--vermelho);border-radius:10px;padding:10px;margin-top:10px;background:var(--vermelho-bg,#fdecea);display:flex;flex-direction:column;gap:6px}
+.av-confirma-exclusao input{margin:0}
 </style>
 </head>
 <body>
@@ -8720,7 +8722,7 @@ function avPublicacao(av, funcionario, config, metasNovas) {
     funcionarioNome: funcionario ? funcionario.nome : av.funcionarioNome || '',
     cargo: funcionario ? funcionario.cargo || '' : '',
     trimestre: av.trimestre,
-    aprovadaEm: new Date().toISOString(),
+    aprovadaEm: av.aprovadaEm || new Date().toISOString(),
     aprovadoPorNome: av.aprovadoPorNome || '',
     resumo: c.resumo || '',
     pontosPositivos: limpar(c.pontosPositivos),
@@ -8730,7 +8732,8 @@ function avPublicacao(av, funcionario, config, metasNovas) {
     planoDesenvolvimento: limpar(c.recomendacoes),
     metasAnteriores: (c.metasAnteriores || []).filter(m => m.visivelFuncionario !== false).map(m => ({
       descricao: m.descricao,
-      status: m.status
+      status: m.status,
+      prazo: m.prazo || ''
     })),
     // metas internas não vão para o funcionário
     novasMetas: (metasNovas || []).filter(m => m.visivelFuncionario).map(m => ({
@@ -8751,143 +8754,197 @@ function avPublicacao(av, funcionario, config, metasNovas) {
   };
 }
 
-// ---- PDF da avaliação aprovada (sem anotações internas, transcrições ou dados de outras pessoas)
-// PDF com a seção opcional de formação (carregada na hora; não mexe nas notas)
-async function avGerarPdf(p, preliminar, incluirFormacao) {
-  let formacao = null;
-  if (incluirFormacao) {
-    try {
-      formacao = await fpDadosParaPdf(p.funcionarioId);
-    } catch (err) {
-      console.error(err);
-      alert('Não consegui carregar os cursos e o resumo profissional. O PDF sai sem essa seção.');
-    }
+// ---- RELATÓRIO OFICIAL da avaliação de desempenho (o único do sistema). Gerado a partir da avaliação do trimestre;
+// a área "Relatórios" e a "Minha ficha" só abrem este mesmo documento. Usa só o que o avaliador registrou —
+// nada é reescrito ou inventado. Sem dados internos (perfil, usuário, cadastro, anotações, transcrições).
+async function avGerarPdf(p, preliminar) {
+  let formacao = null,
+    anterior = null;
+  try {
+    formacao = await fpDadosParaPdf(p.funcionarioId);
+  } catch (err) {
+    console.error(err);
   }
-  return gerarPdfAvaliacao(p, preliminar, formacao);
+  try {
+    // nota do trimestre anterior já liberado/aprovado, para a evolução (só leitura)
+    const q = await db.collection('avaliacoesPublicadas').where('funcionarioId', '==', p.funcionarioId).get();
+    anterior = q.docs.map(d => d.data()).filter(x => x.trimestre < p.trimestre && x.media).sort((x, y) => y.trimestre.localeCompare(x.trimestre))[0] || null;
+  } catch (err) {
+    console.error(err);
+  }
+  return gerarPdfAvaliacao(p, preliminar, formacao, anterior);
 }
-async function gerarPdfAvaliacao(p, preliminar, formacao) {
+function avTxtNota(n) {
+  return n ? String(Math.round(Number(n) * 10) / 10).replace('.', ',') : '—';
+}
+async function gerarPdfAvaliacao(p, preliminar, formacao, anterior) {
   const {
     jsPDF
   } = window.jspdf;
   const doc = new jsPDF();
   const mx = 16,
     larg = 210 - mx * 2,
-    limite = 280;
+    limite = 278;
+  const LAR = [233, 115, 7],
+    TXT = [40, 34, 33],
+    FRACO = [120, 110, 108];
   let y = 0;
-  const novaPagina = async () => {
-    doc.addPage();
-    y = 20;
-  };
   const garantir = async h => {
-    if (y + h > limite) await novaPagina();
+    if (y + h > limite) {
+      doc.addPage();
+      y = 20;
+    }
   };
-  const paragrafo = async (texto, tam = 10, estilo = 'normal') => {
+  const texto = async (t, tam = 10, estilo = 'normal', cor = TXT, recuo = 0) => {
     doc.setFont('helvetica', estilo);
     doc.setFontSize(tam);
-    doc.setTextColor(40, 34, 33);
-    const linhas = doc.splitTextToSize(String(texto || '-'), larg);
-    for (const l of linhas) {
-      await garantir(5.2);
-      doc.text(l, mx, y);
-      y += 5.2;
+    doc.setTextColor(...cor);
+    const alt = tam * 0.5;
+    for (const l of doc.splitTextToSize(String(t || '-'), larg - recuo)) {
+      await garantir(alt);
+      doc.text(l, mx + recuo, y);
+      y += alt;
     }
   };
   const secao = async titulo => {
-    y += 4;
-    await garantir(14);
+    y += 5;
+    await garantir(16);
     desenharTituloSecaoTimbrado(doc, titulo, mx, y, larg);
-    y += 8;
+    y += 7;
   };
-  const lista = async itens => {
-    if (!itens || !itens.length) {
-      await paragrafo('Nenhum item registrado.', 9.5, 'italic');
-      return;
+  const itens = async (lista, vazio = 'Nada registrado.') => {
+    if (!lista || !lista.length) return texto(vazio, 9.5, 'italic', FRACO);
+    for (const i of lista) {
+      await garantir(5.2);
+      doc.setFillColor(...LAR);
+      doc.circle(mx + 1.2, y - 1.3, 0.8, 'F');
+      await texto(i, 10, 'normal', TXT, 4);
+      y += 0.8;
     }
-    for (const i of itens) await paragrafo('• ' + i);
   };
+  const estrela = (cx, cy, raio, cheia) => {
+    const pts = [];
+    for (let i = 0; i < 10; i++) {
+      const ang = -Math.PI / 2 + i * Math.PI / 5,
+        rr = i % 2 ? raio * 0.45 : raio;
+      pts.push([cx + rr * Math.cos(ang), cy + rr * Math.sin(ang)]);
+    }
+    const rel = pts.slice(1).map((q, i) => [q[0] - pts[i][0], q[1] - pts[i][1]]);
+    doc.setDrawColor(...LAR);
+    doc.setFillColor(...LAR);
+    doc.setLineWidth(0.3);
+    doc.lines(rel, pts[0][0], pts[0][1], [1, 1], cheia ? 'FD' : 'S', true);
+  };
+  // ---- cabeçalho
   await desenharTimbradoCabecalho(doc);
   y = 58;
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(15);
-  doc.setTextColor(40, 34, 33);
+  doc.setTextColor(...TXT);
   doc.text('AVALIAÇÃO DE DESEMPENHO', mx, y);
   if (preliminar) {
     doc.setTextColor(200, 40, 30);
-    doc.setFontSize(11);
+    doc.setFontSize(10.5);
     doc.text('PRELIMINAR — NÃO APROVADA', 210 - mx, y, {
       align: 'right'
     });
-    doc.setTextColor(40, 34, 33);
   }
   y += 10;
-  desenharCampoTimbrado(doc, 'Empresa', 'Tecnopemt — Tecnologia em Plataformas Elevatórias', mx, y);
-  desenharCampoTimbrado(doc, 'Período avaliado', avRotuloTri(p.trimestre), mx + 110, y);
-  y += 11;
-  desenharCampoTimbrado(doc, 'Funcionário', p.funcionarioNome, mx, y);
+  desenharCampoTimbrado(doc, 'Funcionário', p.funcionarioNome || '-', mx, y);
   desenharCampoTimbrado(doc, 'Cargo / função', p.cargo || '-', mx + 110, y);
   y += 11;
-  desenharCampoTimbrado(doc, 'Data da avaliação', p.aprovadaEm ? new Date(p.aprovadaEm).toLocaleDateString('pt-BR') : '-', mx, y);
+  desenharCampoTimbrado(doc, 'Período avaliado', avRotuloTri(p.trimestre), mx, y);
   desenharCampoTimbrado(doc, 'Avaliador', p.aprovadoPorNome || '-', mx + 110, y);
-  y += 10;
-  if (p.media) await paragrafo(`Nota final: ${String(p.media).replace('.', ',')} de 5 — ${Math.round(Number(p.media))} de 5 estrelas${p.liberadaEm ? ` · liberada em ${new Date(p.liberadaEm).toLocaleDateString('pt-BR')}${p.liberadaPorNome ? ' por ' + p.liberadaPorNome : ''}` : ''}`, 10.5, 'bold');
+  y += 11;
+  desenharCampoTimbrado(doc, 'Data da avaliação', !preliminar && p.aprovadaEm ? new Date(p.aprovadaEm).toLocaleDateString('pt-BR') : '-', mx, y);
+  if (p.liberadaEm) desenharCampoTimbrado(doc, 'Liberada ao funcionário', new Date(p.liberadaEm).toLocaleDateString('pt-BR'), mx + 110, y);
+  y += 8;
+  // ---- destaque: nota e resultados
+  const metasAnt = p.metasAnteriores || [];
+  const concl = metasAnt.filter(m => m.status === 'Concluída').length;
+  const caixaY = y,
+    caixaH = 34;
+  doc.setDrawColor(...LAR);
+  doc.setFillColor(253, 242, 231);
+  doc.setLineWidth(0.5);
+  doc.roundedRect(mx, caixaY, larg, caixaH, 3, 3, 'FD');
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.setTextColor(...FRACO);
+  doc.text('NOTA FINAL', mx + 6, caixaY + 7);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(26);
+  doc.setTextColor(...TXT);
+  doc.text(p.media ? avTxtNota(p.media) : '—', mx + 6, caixaY + 19);
+  const largNota = doc.getTextWidth(p.media ? avTxtNota(p.media) : '—');
+  doc.setFontSize(10);
+  doc.setFont('helvetica', 'normal');
+  doc.text('de 5', mx + 6 + largNota + 2, caixaY + 19);
+  const cheias = p.media ? Math.round(Number(p.media)) : 0;
+  for (let i = 0; i < 5; i++) estrela(mx + 9 + i * 7, caixaY + 27, 2.6, i < cheias);
+  doc.setFontSize(9);
+  doc.setTextColor(...TXT);
+  if (p.media) doc.text(AV_ESCALA[Math.min(5, Math.max(1, cheias))] || '', mx + 46, caixaY + 28);
+  const rx = mx + 104;
+  doc.setFontSize(8);
+  doc.setTextColor(...FRACO);
+  doc.text('RESULTADOS DO PERÍODO', rx, caixaY + 7);
+  doc.setFontSize(9.5);
+  doc.setTextColor(...TXT);
+  const res = [metasAnt.length ? `Metas: ${concl} de ${metasAnt.length} concluída${metasAnt.length > 1 ? 's' : ''}` : 'Metas: nenhuma meta no período', anterior && p.media ? `Evolução: ${avTxtNota(anterior.media)} (${avRotuloTri(anterior.trimestre)}) → ${avTxtNota(p.media)}` : 'Evolução: primeira avaliação registrada', p.pontualidade ? `Faltas: ${p.pontualidade.faltas || 0} · Atrasos: ${p.pontualidade.atrasos || 0}` : ''].filter(Boolean);
+  res.forEach((t, i) => doc.text(doc.splitTextToSize(t, 210 - mx - rx - 4)[0], rx, caixaY + 14 + i * 6));
+  y = caixaY + caixaH + 2;
+  // ---- conteúdo
   await secao('Resumo do desempenho');
-  await paragrafo(p.resumo);
+  await texto(p.resumo || 'Sem resumo registrado.');
   await secao('Pontos positivos');
-  await lista(p.pontosPositivos);
-  await secao('Oportunidades de melhoria');
-  await lista(p.melhorias);
-  if (p.evolucao && p.evolucao.length) {
-    await secao('Evolução observada');
-    await lista(p.evolucao);
+  await itens(p.pontosPositivos);
+  await secao('Pontos que precisam melhorar');
+  await itens(p.melhorias);
+  await secao('Evolução do funcionário');
+  if (anterior && p.media) await texto(`Nota do ${avRotuloTri(anterior.trimestre)}: ${avTxtNota(anterior.media)} · nota atual: ${avTxtNota(p.media)}.`, 10, 'bold');
+  await itens(p.evolucao, anterior ? 'Sem observações de evolução registradas.' : 'Primeira avaliação registrada — sem comparação anterior.');
+  const notas = (p.notas || []).filter(n => n.nota);
+  if (notas.length) {
+    await secao('Notas por critério');
+    for (const n of notas) await texto(`${n.criterio}: ${n.nota} — ${AV_ESCALA[n.nota]}`, 9.5);
   }
-  await secao('Critérios e notas confirmadas');
-  for (const n of p.notas || []) await paragrafo(`${n.criterio} (peso ${n.peso}): ${n.nota ? `${n.nota} — ${AV_ESCALA[n.nota]}` : 'Sem dados suficientes para avaliar'}${n.justificativa ? ` · ${n.justificativa}` : ''}`, 9.5);
-  await paragrafo(p.media ? `Média ponderada (só critérios com nota): ${String(p.media).replace('.', ',')}` : 'Média: sem notas confirmadas.', 10, 'bold');
-  await secao('Metas anteriores e resultados');
-  await lista((p.metasAnteriores || []).map(m => `${m.descricao} — ${m.status || '-'}`));
-  await secao('Novas metas acordadas');
-  await lista((p.novasMetas || []).map(m => `${m.descricao}${m.prazo ? ` (prazo ${formatarDataBr(m.prazo)})` : ''}${m.criterioConclusao ? ` — concluída quando: ${m.criterioConclusao}` : ''}`));
+  await secao('Metas e resultados');
+  if (!metasAnt.length && !(p.novasMetas || []).length) await texto('Nenhuma meta registrada.', 9.5, 'italic', FRACO);
+  for (const m of metasAnt) {
+    await itens([m.descricao]);
+    y -= 0.8;
+    await texto(`Prazo: ${m.prazo ? formatarDataBr(m.prazo) : 'sem prazo'} · Situação: ${m.status || '-'}`, 9, 'normal', FRACO, 4);
+    y += 1;
+  }
+  for (const m of p.novasMetas || []) {
+    await itens([m.descricao]);
+    y -= 0.8;
+    await texto(`Prazo: ${m.prazo ? formatarDataBr(m.prazo) : 'sem prazo'} · Situação: nova meta (próximo período)${m.criterioConclusao ? ' · concluída quando: ' + m.criterioConclusao : ''}`, 9, 'normal', FRACO, 4);
+    y += 1;
+  }
+  const cursos = formacao && formacao.cursos ? formacao.cursos.slice(0, 10) : [];
+  await secao('Cursos e formações');
+  await itens(cursos.map(c => [c.nome, c.instituicao, c.dataConclusao ? 'concluído em ' + formatarDataBr(c.dataConclusao) : 'em andamento'].filter(Boolean).join(' — ')), 'Nenhum curso ou formação cadastrado.');
   await secao('Plano de desenvolvimento');
-  await lista(p.planoDesenvolvimento);
-  if (p.compromissos && p.compromissos.length) {
-    await secao('Compromissos assumidos');
-    await lista(p.compromissos);
-  }
+  await itens([...(p.planoDesenvolvimento || []), ...(p.compromissos || [])]);
   await secao('Comentários do avaliador');
-  await paragrafo(p.comentariosAvaliador || '-');
-  if (p.pontualidade) {
-    await secao('Faltas e atrasos considerados');
-    await paragrafo(`${avPlural(p.pontualidade.faltas, 'falta', 'faltas')} · ${avPlural(p.pontualidade.atrasos, 'atraso', 'atrasos')}${p.pontualidade.minutos ? ` (${avMinTxt(p.pontualidade.minutos)})` : ''}`);
-    await lista((p.pontualidade.itens || []).map(o => `${formatarDataBr(o.data)} · ${o.tipo === 'atraso' ? `atraso${o.minutos ? ' de ' + avMinTxt(o.minutos) : ''}` : 'falta'}${o.obs ? ' · ' + o.obs : ''}`));
-  }
-  if ((p.registrosConsiderados || []).length) {
-    await secao('Registros considerados na avaliação');
-    await lista(p.registrosConsiderados.map(x => `${x.data ? formatarDataBr(x.data) + ' · ' : ''}${[x.tipo, x.categoria].filter(Boolean).join(' · ')}${x.tipo || x.categoria ? ': ' : ''}${x.descricao}`));
-  }
-  await secao('Feedback');
-  await paragrafo(p.feedbackEm ? `Feedback realizado em ${formatarDataBr(p.feedbackEm)}.${p.compromissosFeedback ? ' Compromissos: ' + p.compromissosFeedback : ''}` : 'Feedback ainda não registrado.');
-  if (formacao) {
-    // seção separada, depois de tudo o que é desempenho: qualificação não é nota
-    y += 4;
-    await secao('Formação e Desenvolvimento Profissional');
-    await paragrafo('Informação complementar sobre formação e qualificação. Não compõe as notas nem a média desta avaliação.', 9, 'italic');
-    y += 1.5;
-    if (!formacao.cursos.length) await paragrafo('Nenhum curso ou formação cadastrado.', 9.5, 'italic');
-    for (const c of formacao.cursos) {
-      await paragrafo(`• ${c.nome}`, 10, 'bold');
-      await paragrafo(`   ${[c.instituicao, c.categoria, c.cargaHoraria ? fpHoras(c.cargaHoraria) : '', c.dataConclusao ? 'concluído em ' + formatarDataBr(c.dataConclusao) : 'sem data de conclusão', c.certificado ? 'certificado anexado' : 'sem certificado'].filter(Boolean).join(' · ')}`, 9);
-    }
-    if (formacao.resumo && formacao.resumo.secoes) {
-      y += 2;
-      await garantir(12);
-      await paragrafo(`Resumo profissional (gerado pelo sistema a partir dos cursos cadastrados em ${fpQuando(formacao.resumo.geradoEm)})`, 10, 'bold');
-      for (const [k, t] of FP_SECOES) if (formacao.resumo.secoes[k]) {
-        y += 1;
-        await paragrafo(t, 9.5, 'bold');
-        await paragrafo(formacao.resumo.secoes[k], 9.5);
-      }
-    }
-  }
+  await texto(p.comentariosAvaliador || 'Sem comentários.', 10, p.comentariosAvaliador ? 'normal' : 'italic', p.comentariosAvaliador ? TXT : FRACO);
+  await secao('Feedback e conclusão');
+  await texto(p.feedbackEm ? `Feedback realizado em ${formatarDataBr(p.feedbackEm)}.` : 'Feedback ainda não registrado.');
+  if (p.compromissosFeedback) await texto(`Compromissos combinados: ${p.compromissosFeedback}`);
+  if (p.media) await texto(`Conclusão: nota final ${avTxtNota(p.media)} de 5 — ${AV_ESCALA[Math.min(5, Math.max(1, cheias))]}.`, 10, 'bold');
+  // assinaturas
+  y += 14;
+  await garantir(18);
+  doc.setDrawColor(...FRACO);
+  doc.setLineWidth(0.3);
+  doc.line(mx, y, mx + 75, y);
+  doc.line(210 - mx - 75, y, 210 - mx, y);
+  doc.setFontSize(8.5);
+  doc.setTextColor(...FRACO);
+  doc.text('Avaliador', mx, y + 4.5);
+  doc.text('Funcionário', 210 - mx - 75, y + 4.5);
   const total = doc.getNumberOfPages();
   for (let i = 1; i <= total; i++) {
     doc.setPage(i);
@@ -8897,7 +8954,7 @@ async function gerarPdfAvaliacao(p, preliminar, formacao) {
     doc.text(`Página ${i} de ${total}`, 210 - mx, 290, {
       align: 'right'
     });
-    if (preliminar) doc.text('Documento preliminar — sujeito a revisão', mx, 290);
+    doc.text(preliminar ? 'Documento preliminar — sujeito a revisão' : 'Relatório oficial de avaliação de desempenho — Tecnopemt', mx, 290);
   }
   doc.save(`Avaliação de desempenho - ${(p.funcionarioNome || '').slice(0, 40)} - ${p.trimestre}${preliminar ? ' - PRELIMINAR' : ''}.pdf`);
 }
@@ -8924,7 +8981,6 @@ function AvEditorAvaliacao({
   const [feedback, setFeedback] = useState(null);
   const [corrigindo, setCorrigindo] = useState(null);
   const [ocAberta, setOcAberta] = useState(null);
-  const [pdfFormacao, setPdfFormacao] = useState(false);
   // faltas e atrasos da Comissão no trimestre (só para quem avalia; não mexem na nota)
   const todasOcorrencias = useAvOcorrencias();
   const limTri = avLimites(avaliacao.trimestre);
@@ -9489,13 +9545,7 @@ function AvEditorAvaliacao({
   }, msg), erro && /*#__PURE__*/React.createElement("div", {
     className: "av-erro",
     role: "alert"
-  }, erro), /*#__PURE__*/React.createElement("label", {
-    className: "fp-check"
-  }, /*#__PURE__*/React.createElement("input", {
-    type: "checkbox",
-    checked: pdfFormacao,
-    onChange: e => setPdfFormacao(e.target.checked)
-  }), " Incluir \u201CForma\xE7\xE3o e Desenvolvimento Profissional\u201D no PDF"), /*#__PURE__*/React.createElement("div", {
+  }, erro), /*#__PURE__*/React.createElement("div", {
     className: "av-acoes"
   }, editavel && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("button", {
     type: "button",
@@ -9506,10 +9556,13 @@ function AvEditorAvaliacao({
     type: "button",
     className: "btn secundario",
     title: "Gera o PDF com o que est\xE1 na tela agora (marcado como PRELIMINAR). N\xE3o grava nem libera nada.",
-    onClick: () => avGerarPdf(avPublicacao({
-      ...av,
-      aprovadoPorNome: ''
-    }, funcionario, config, []), true, pdfFormacao)
+    onClick: () => avGerarPdf({
+      ...avPublicacao({
+        ...av,
+        aprovadoPorNome: ''
+      }, funcionario, config, (metas || []).filter(m => m.origemAvaliacaoId === avaliacao.id)),
+      pontualidade: contOc
+    }, true)
   }, "PDF preliminar"), /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn secundario",
@@ -9536,7 +9589,7 @@ function AvEditorAvaliacao({
   }, "Registrar feedback"), /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn",
-    onClick: () => avGerarPdf(avPublicacao(avaliacao, funcionario, config, (metas || []).filter(m => m.origemAvaliacaoId === avaliacao.id)), !(avaliacao.status === 'aprovada' || avaliacao.status === 'feedback'), pdfFormacao)
+    onClick: () => avGerarPdf(avPublicacao(avaliacao, funcionario, config, (metas || []).filter(m => m.origemAvaliacaoId === avaliacao.id)), !(avaliacao.status === 'aprovada' || avaliacao.status === 'feedback'))
   }, (avaliacao.status === 'aprovada' || avaliacao.status === 'feedback') ? "Gerar PDF" : "PDF preliminar"), podeAgir && avAguardandoEnvio(avaliacao) && /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn av-btn-encaminhar",
@@ -10675,6 +10728,34 @@ function AvModalMeta({
   const [justificativa, setJustificativa] = useState('');
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState('');
+  const [excluindo, setExcluindo] = useState(false);
+  const [motivoExclusao, setMotivoExclusao] = useState('');
+  const podeExcluir = !!meta && avPodeAvaliar(usuario, funcionarios.find(x => x.id === meta.funcionarioId) || {
+    id: meta.funcionarioId
+  });
+  // excluir = marcar como excluída (nada é apagado do banco): some das listas e do funcionário; avaliações já
+  // aprovadas mantêm o que foi registrado nelas; fica no histórico quem excluiu e quando
+  async function excluirMeta() {
+    setSalvando(true);
+    setErro('');
+    try {
+      const agora = new Date().toISOString();
+      await db.collection('avaliacaoMetas').doc(meta.id).update({
+        excluida: true,
+        excluidaEm: agora,
+        excluidaPorId: usuario.id,
+        excluidaPorNome: usuario.nome || '-',
+        motivoExclusao: motivoExclusao.trim(),
+        visivelFuncionario: false,
+        historico: [...(meta.historico || []), hist('excluiu a meta' + (motivoExclusao.trim() ? ` (motivo: ${motivoExclusao.trim()})` : ''))]
+      });
+      aoFechar(true);
+    } catch (err) {
+      console.error(err);
+      setErro('Não consegui excluir a meta. Nada foi alterado.');
+      setSalvando(false);
+    }
+  }
   const set = (k, v) => setF(x => ({
     ...x,
     [k]: v
@@ -10957,9 +11038,42 @@ function AvModalMeta({
   }, quandoBrasilia(h.em), " \u2014 ", h.porNome, " ", h.texto)))), erro && /*#__PURE__*/React.createElement("div", {
     className: "av-erro",
     role: "alert"
-  }, erro), /*#__PURE__*/React.createElement("div", {
+  }, erro), excluindo ? /*#__PURE__*/React.createElement("div", {
+    className: "av-confirma-exclusao",
+    role: "alertdialog",
+    "aria-label": "Confirmar exclus\xE3o da meta"
+  }, /*#__PURE__*/React.createElement("strong", null, "Excluir esta meta?"), /*#__PURE__*/React.createElement("div", {
+    className: "av-dica"
+  }, "Ela sai das listas e o funcion\xE1rio deixa de v\xEA-la. Avalia\xE7\xF5es j\xE1 aprovadas n\xE3o mudam, e fica registrado quem excluiu e quando."), /*#__PURE__*/React.createElement("input", {
+    value: motivoExclusao,
+    onChange: e => setMotivoExclusao(e.target.value),
+    placeholder: "Motivo (opcional)",
+    "aria-label": "Motivo da exclus\xE3o"
+  }), /*#__PURE__*/React.createElement("div", {
     className: "av-acoes"
   }, /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn secundario",
+    onClick: () => {
+      setExcluindo(false);
+      setMotivoExclusao('');
+    },
+    disabled: salvando
+  }, "Cancelar"), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn perigo",
+    onClick: excluirMeta,
+    disabled: salvando
+  }, salvando ? 'Excluindo…' : 'Sim, excluir meta'))) : /*#__PURE__*/React.createElement("div", {
+    className: "av-acoes"
+  }, podeExcluir && /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn perigo-texto",
+    style: {
+      marginRight: 'auto'
+    },
+    onClick: () => setExcluindo(true)
+  }, "\uD83D\uDDD1 Excluir meta"), /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn secundario",
     onClick: () => aoFechar()
@@ -11796,8 +11910,7 @@ function AvRelatorios({
   fixoId
 }) {
   const [filtroF, setFiltroF] = useState(fixoId || '');
-  const [pdfFormacao, setPdfFormacao] = useState(false);
-  const avaliaveis = avFuncionariosAvaliaveis(usuario, funcionarios);
+  const avaliaveis = avFuncionariosVisiveis(usuario, funcionarios);
   const ids = new Set(avaliaveis.map(x => x.id));
   const lista = avaliacoes.filter(a => ids.has(a.funcionarioId) && (!filtroF || a.funcionarioId === filtroF)).sort((a, b) => b.trimestre.localeCompare(a.trimestre) || String(a.funcionarioNome).localeCompare(String(b.funcionarioNome)));
   return /*#__PURE__*/React.createElement("div", null, !fixoId && /*#__PURE__*/React.createElement("div", {
@@ -11811,15 +11924,9 @@ function AvRelatorios({
   }, "Todos os funcion\xE1rios"), avaliaveis.map(x => /*#__PURE__*/React.createElement("option", {
     key: x.id,
     value: x.id
-  }, x.nome)))), /*#__PURE__*/React.createElement("label", {
-    className: "fp-check"
-  }, /*#__PURE__*/React.createElement("input", {
-    type: "checkbox",
-    checked: pdfFormacao,
-    onChange: e => setPdfFormacao(e.target.checked)
-  }), " Incluir \u201CForma\xE7\xE3o e Desenvolvimento Profissional\u201D no PDF (cursos e resumo, em se\xE7\xE3o separada das notas)"), /*#__PURE__*/React.createElement("div", {
+  }, x.nome)))), /*#__PURE__*/React.createElement("div", {
     className: "av-dica"
-  }, "O PDF oficial s\xF3 sai de avalia\xE7\xE3o aprovada. ", ehMaster(usuario) ? 'Como Master, você pode gerar uma versão preliminar (marcada como não aprovada).' : ''), lista.length === 0 ? /*#__PURE__*/React.createElement("div", {
+  }, "Este \xE9 o mesmo relat\xF3rio oficial gerado em \u201CAvalia\xE7\xE3o do trimestre\u201D \u2014 n\xE3o existe outro modelo. Ele s\xF3 sai como oficial depois de a avalia\xE7\xE3o ser aprovada; antes disso, quem avalia pode ver a vers\xE3o preliminar."), lista.length === 0 ? /*#__PURE__*/React.createElement("div", {
     className: "av-vazio"
   }, "Nenhuma avalia\xE7\xE3o ainda.") : /*#__PURE__*/React.createElement("div", {
     className: "av-tabela-wrap"
@@ -11843,12 +11950,12 @@ function AvRelatorios({
     }, a.media ? String(a.media).replace('.', ',') : '—'), /*#__PURE__*/React.createElement("td", null, aprovada ? /*#__PURE__*/React.createElement("button", {
       type: "button",
       className: "btn pequeno",
-      onClick: () => avGerarPdf(avPublicacao(a, f, config, metas.filter(m => m.origemAvaliacaoId === a.id)), false, pdfFormacao)
-    }, "Gerar PDF") : ehMaster(usuario) ? /*#__PURE__*/React.createElement("button", {
+      onClick: () => avGerarPdf(avPublicacao(a, f, config, metas.filter(m => m.origemAvaliacaoId === a.id)), false)
+    }, "Abrir relat\xF3rio oficial") : avPodeAvaliar(usuario, f) ? /*#__PURE__*/React.createElement("button", {
       type: "button",
       className: "btn secundario pequeno",
-      onClick: () => avGerarPdf(avPublicacao(a, f, config, []), true, pdfFormacao)
-    }, "PDF preliminar") : /*#__PURE__*/React.createElement("span", {
+      onClick: () => avGerarPdf(avPublicacao(a, f, config, metas.filter(m => m.origemAvaliacaoId === a.id)), true)
+    }, "Ver preliminar") : /*#__PURE__*/React.createElement("span", {
       className: "av-dica"
     }, "Aguardando aprova\xE7\xE3o")));
   })))));
@@ -11861,10 +11968,10 @@ function AvMinhas({
   soAvaliacoes
 }) {
   const [publicadas, carregando, erro] = useAvConsulta('avaliacoesPublicadas', [['funcionarioId', '==', usuario.id]]);
-  const [metas] = useAvConsulta('avaliacaoMetas', [['funcionarioId', '==', usuario.id], ['visivelFuncionario', '==', true]]);
+  const [metasVis] = useAvConsulta('avaliacaoMetas', [['funcionarioId', '==', usuario.id], ['visivelFuncionario', '==', true]]);
+  const metas = (metasVis || []).filter(m => !m.excluida);
   const [registros] = useAvConsulta('avaliacaoRegistros', [['funcionarioId', '==', usuario.id], ['status', '==', 'ativo']], config.registrosVisiveisFuncionario);
   const [aberta, setAberta] = useState(null);
-  const [pdfFormacao, setPdfFormacao] = useState(false);
   const lista = publicadas.slice().sort((a, b) => b.trimestre.localeCompare(a.trimestre));
   const p = aberta ? lista.find(x => x.id === aberta) : null;
   return /*#__PURE__*/React.createElement("div", null, !soAvaliacoes && /*#__PURE__*/React.createElement("div", {
@@ -11896,14 +12003,8 @@ function AvMinhas({
   }, "Ver"), " ", /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn pequeno",
-    onClick: () => avGerarPdf(a, false, pdfFormacao)
-  }, "PDF"))))))), lista.length > 0 && /*#__PURE__*/React.createElement("label", {
-    className: "fp-check"
-  }, /*#__PURE__*/React.createElement("input", {
-    type: "checkbox",
-    checked: pdfFormacao,
-    onChange: e => setPdfFormacao(e.target.checked)
-  }), " Incluir meus cursos e o resumo profissional no PDF"), p && /*#__PURE__*/React.createElement("div", {
+    onClick: () => avGerarPdf(a, false)
+  }, "PDF"))))))), p && /*#__PURE__*/React.createElement("div", {
     className: "card av-minha"
   }, /*#__PURE__*/React.createElement("div", {
     className: "av-cab-avaliacao"
@@ -11983,7 +12084,7 @@ function AvMinhas({
 // Painel da equipe, relatórios gerais, configurações e "Minhas avaliações" ficam em botões discretos no topo.
 // Reorganização: a ficha tem só QUATRO áreas. A avaliação trimestral (gerar, revisar, aprovar) abre pelo
 // botão do cabeçalho; histórico e evolução ficam dentro de Relatórios.
-const AV_SECOES_PERFIL = [['registros', '📝', 'Registros diários', 'Pontos positivos, melhorias, feedbacks, ocorrências e faltas da Comissão'], ['cursos', '🎓', 'Formação', 'Graduação, cursos, treinamentos e certificações'], ['metas', '🎯', 'Metas e desenvolvimento', 'Objetivos, ações e progresso'], ['relatorios', '📄', 'Relatórios de avaliação', 'Relatório resumido ou completo, PDFs e evolução']];
+const AV_SECOES_PERFIL = [['registros', '📝', 'Registros diários', 'Pontos positivos, melhorias, feedbacks, ocorrências e faltas da Comissão'], ['cursos', '🎓', 'Formação', 'Graduação, cursos, treinamentos e certificações'], ['metas', '🎯', 'Metas e desenvolvimento', 'Objetivos, ações e progresso'], ['relatorios', '📄', 'Relatórios de avaliação', 'Relatório oficial das avaliações e evolução']];
 const AV_SECOES_EXTRAS = {
   avaliacoes: ['⭐', 'Avaliação do trimestre']
 };
@@ -12395,7 +12496,8 @@ function AvMinhaFicha({
 }) {
   const [secao, setSecao] = useState(null);
   const [publicadas] = useAvConsulta('avaliacoesPublicadas', [['funcionarioId', '==', usuario.id]]);
-  const [metas] = useAvConsulta('avaliacaoMetas', [['funcionarioId', '==', usuario.id], ['visivelFuncionario', '==', true]]);
+  const [metasVis] = useAvConsulta('avaliacaoMetas', [['funcionarioId', '==', usuario.id], ['visivelFuncionario', '==', true]]);
+  const metas = (metasVis || []).filter(m => !m.excluida);
   const [registros] = useAvConsulta('avaliacaoRegistros', [['funcionarioId', '==', usuario.id], ['status', '==', 'ativo']], config.registrosVisiveisFuncionario);
   const [cursos] = useFpCursos(usuario.id);
   const ultima = publicadas.slice().sort((a, b) => b.trimestre.localeCompare(a.trimestre))[0];
@@ -12904,7 +13006,8 @@ function AbaAvaliacoes({
   const pronto = gestor && avResponsaveisCarregado;
   const [registros,, erroReg] = useAvConsulta('avaliacaoRegistros', escopo, pronto);
   const [avaliacoes] = useAvConsulta('avaliacoesTrimestrais', escopo, pronto);
-  const [metas] = useAvConsulta('avaliacaoMetas', escopo, pronto);
+  const [metasTodas] = useAvConsulta('avaliacaoMetas', escopo, pronto);
+  const metas = useMemo(() => (metasTodas || []).filter(m => !m.excluida), [metasTodas]);
   const [tela, setTela] = useState({
     nome: 'equipe'
   });
@@ -13737,522 +13840,8 @@ function rlResumoMetas(metas) {
   return [['Concluída', c('Concluída')], ['Em andamento', c('Em andamento')], ['Não iniciada', c('Não iniciada')], ['Atrasada', c('Atrasada')]].filter(x => x[1]).map(([k, n]) => `${n} ${k.toLowerCase()}${n > 1 ? k === 'Em andamento' ? '' : 's' : ''}`).join(' · ');
 }
 
-// ---- PDF
-async function gerarPdfRelatorioAvaliacao(r, f, secoes) {
-  const {
-    jsPDF
-  } = window.jspdf;
-  const doc = new jsPDF();
-  const mx = 16,
-    larg = 210 - mx * 2,
-    limite = 278;
-  let y = 0;
-  const novaPagina = () => {
-    doc.addPage();
-    y = 22;
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8.5);
-    doc.setTextColor(120, 110, 108);
-    doc.text(`Relatório de avaliação — ${f.nome || ''}`, mx, 13);
-    doc.setFont('helvetica', 'normal');
-    doc.text(r.rotulo, 210 - mx, 13, {
-      align: 'right'
-    });
-    doc.setDrawColor(220, 214, 210);
-    doc.line(mx, 15.5, 210 - mx, 15.5);
-  };
-  const garantir = h => {
-    if (y + h > limite) novaPagina();
-  };
-  const texto = (t, tam = 9.5, estilo = 'normal', recuo = 0, cor = [40, 34, 33]) => {
-    doc.setFont('helvetica', estilo);
-    doc.setFontSize(tam);
-    doc.setTextColor(...cor);
-    for (const l of doc.splitTextToSize(String(t ?? '-'), larg - recuo)) {
-      garantir(4.8);
-      doc.text(l, mx + recuo, y);
-      y += 4.8;
-    }
-  };
-  let n = 0;
-  const secao = titulo => {
-    n++;
-    y += 4;
-    garantir(18);
-    desenharTituloSecaoTimbrado(doc, `${n}. ${titulo}`, mx, y, larg);
-    y += 8;
-  };
-  // gráfico de barras horizontais simples (só com dados)
-  const barras = (itens, max, sufixo) => {
-    const alto = 6.2;
-    for (const [rot, v, cor] of itens) {
-      garantir(alto + 1);
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(8.5);
-      doc.setTextColor(60, 54, 52);
-      doc.text(doc.splitTextToSize(rot, 52)[0], mx, y + 4);
-      const w = (larg - 72) * Math.max(0, Math.min(1, v / max));
-      doc.setFillColor(238, 234, 231);
-      doc.rect(mx + 56, y, larg - 72, alto - 1.6, 'F');
-      doc.setFillColor(...(cor || [217, 119, 6]));
-      if (w > 0) doc.rect(mx + 56, y, w, alto - 1.6, 'F');
-      doc.setFont('helvetica', 'bold');
-      doc.text(`${typeof v === 'number' ? String(Math.round(v * 10) / 10).replace('.', ',') : v}${sufixo || ''}`, 210 - mx, y + 4, {
-        align: 'right'
-      });
-      y += alto;
-    }
-    y += 2;
-  };
-  await desenharTimbradoCabecalho(doc);
-  y = 58;
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(15);
-  doc.setTextColor(40, 34, 33);
-  doc.text(`RELATÓRIO DE AVALIAÇÃO — ${r.modelo === 'resumido' ? 'RESUMIDO' : 'COMPLETO'}`, mx, y);
-  y += 10;
-  desenharCampoTimbrado(doc, 'Colaborador', f.nome || '-', mx, y);
-  desenharCampoTimbrado(doc, 'Cargo / função', f.cargo || 'Não informado', mx + 110, y);
-  y += 11;
-  desenharCampoTimbrado(doc, 'Período analisado', r.rotulo, mx, y);
-  desenharCampoTimbrado(doc, 'Emitido em', `${new Date(r.emitidoEm).toLocaleString('pt-BR', {
-    dateStyle: 'short',
-    timeStyle: 'short'
-  })} por ${r.emitidoPor}`, mx + 110, y);
-  y += 9;
-  texto('Montado com os dados cadastrados no sistema, sem interpretação: notas e textos são os originais.', 8.3, 'italic', 0, [120, 110, 108]);
-  const tem = k => secoes.includes(k) && r.temDados[k];
-  const linhaReg = x => {
-    texto(`${rgData(x.data)} · ${x.tipo} · ${x.categoria} · por ${x.por}${x.anexos ? ` · ${x.anexos} anexo(s)` : ''}`, 8.8, 'bold');
-    texto(x.descricao, 9.3, 'normal', 3);
-    y += 0.8;
-  };
-  if (tem('dados')) {
-    secao('Dados do colaborador');
-    for (const [k, v] of r.ident) texto(`${k}: ${v}`);
-  }
-  if (tem('notas')) {
-    secao('Notas e pontuações');
-    if (r.mediaGeral != null) texto(`Média das avaliações aprovadas no período (${r.qtdMedias}): ${rlNota(r.mediaGeral)}`, 10.5, 'bold');
-    const comMedia = r.finais.filter(a => a.media != null);
-    if (comMedia.length >= 2) {
-      y += 2;
-      texto('Evolução da nota por trimestre', 9, 'bold');
-      barras(comMedia.map(a => [avRotuloTri(a.trimestre), a.media, [15, 42, 71]]), 5, '/5');
-    }
-    if (r.modelo === 'completo') for (const a of r.finais) {
-      texto(`${avRotuloTri(a.trimestre)} — média ${rlNota(a.media)}`, 9.5, 'bold');
-      for (const nt of a.notas) texto(`${nt.criterio} (peso ${nt.peso}): ${nt.nota} — ${AV_ESCALA[nt.nota] || ''}`, 9, 'normal', 3);
-    }
-  }
-  if (tem('historico')) {
-    secao('Histórico de avaliações');
-    for (const a of r.avaliacoes) {
-      texto(`${avRotuloTri(a.trimestre)} — ${a.status}${a.media != null && a.final ? ` · média ${rlNota(a.media)}` : ''}`, 9.5, 'bold');
-      if (a.final) texto(`Aprovada${a.aprovadaEm ? ` em ${rgData(a.aprovadaEm)}` : ''}${a.aprovadoPor ? ` por ${a.aprovadoPor}` : ''}${a.feedbackEm ? ` · feedback em ${rgData(a.feedbackEm)}` : ''}`, 9, 'normal', 3);else texto('Ainda não aprovada: conteúdo e notas não são apresentados.', 8.8, 'italic', 3);
-    }
-  }
-  if (tem('registros')) {
-    secao('Registros diários');
-    const pos = r.registros.filter(x => x.sentido === '+').length,
-      neg = r.registros.filter(x => x.sentido === '-').length;
-    texto(`${avPlural(r.registros.length, 'registro', 'registros')} no período.`, 9, 'italic');
-    if (r.registros.length >= 3) barras([['Pontos positivos', pos, [22, 128, 61]], ['Pontos de melhoria', neg, [185, 28, 28]], ['Neutros', r.registros.length - pos - neg, [120, 110, 108]]], r.registros.length, '');
-    for (const x of r.registros) linhaReg(x);
-  }
-  for (const [k, titulo, lista, daAv] of [['positivos', r.modelo === 'resumido' ? 'Principais pontos positivos' : 'Pontos positivos', r.positivos, r.pontosAvaliacao.positivos], ['melhorias', r.modelo === 'resumido' ? 'Principais pontos de melhoria' : 'Pontos de melhoria', r.melhorias, r.pontosAvaliacao.melhorias]]) {
-    if (!tem(k)) continue;
-    secao(titulo);
-    if (daAv.length) {
-      texto('Das avaliações aprovadas:', 9, 'bold');
-      for (const p of daAv) texto(`• ${p.t} (${avRotuloTri(p.tri)})`, 9.3, 'normal', 2);
-      y += 1;
-    }
-    if (lista.length) {
-      texto(r.modelo === 'resumido' ? `Registros mais recentes (até ${RL_MAX_RESUMO}):` : 'Registros do período:', 9, 'bold');
-      for (const x of lista) texto(`• ${rgData(x.data)} — ${x.descricao} (${x.tipo}; ${x.por})`, 9.3, 'normal', 2);
-    }
-  }
-  if (tem('feedbacks')) {
-    secao('Feedbacks');
-    for (const x of r.feedbacks) linhaReg(x);
-  }
-  if (tem('formacao')) {
-    secao('Cursos e formações');
-    texto(`${avPlural(r.cursos.length, 'formação', 'formações')}${r.horas ? ` · ${fpHoras(r.horas)} informadas` : ''}`, 9, 'italic');
-    for (const c of r.cursos) {
-      texto(`• ${c.nome} — ${c.situacao}`, 9.5, 'bold');
-      texto([c.tipo, c.instituicao, c.carga ? fpHoras(c.carga) : '', c.inicio ? `início ${rgData(c.inicio)}` : '', c.fim ? `${c.previsao ? 'previsão' : 'conclusão'} ${rgData(c.fim)}` : '', c.certificado ? 'certificado anexado' : 'sem certificado'].filter(Boolean).join(' · '), 9, 'normal', 3);
-    }
-  }
-  if (tem('metas')) {
-    secao(r.modelo === 'resumido' ? 'Resumo das metas' : 'Metas e evolução');
-    texto(rlResumoMetas(r.metas) || '—', 9.5, 'bold');
-    barras(r.metas.map(m => [m.titulo, m.progresso, m.status === 'Atrasada' ? [185, 28, 28] : m.progresso >= 100 ? [22, 128, 61] : [217, 119, 6]]), 100, '%');
-    if (r.modelo === 'completo') for (const m of r.metas) {
-      texto(`${m.titulo} — ${m.status}${m.prazo ? ` · prazo ${rgData(m.prazo)}` : ''}${m.acoes ? ` · ${m.acoesFeitas}/${m.acoes} ações` : ''}`, 9.3, 'bold');
-      if (m.objetivo) texto(`Objetivo: ${m.objetivo}`, 9, 'normal', 3);
-      for (const c of m.comentarios) texto(`${rgData(c.data)} — ${c.por}: ${c.texto}`, 8.8, 'normal', 3);
-    }
-  }
-  if (tem('faltas')) {
-    secao('Faltas e atrasos (registrados na Comissão)');
-    texto(`${r.faltas.filter(x => x.tipo === 'Falta').length} falta(s) · ${r.faltas.filter(x => x.tipo === 'Atraso').length} atraso(s). Não alteram a nota.`, 9, 'italic');
-    for (const x of r.faltas) texto(`• ${rgData(x.data)} — ${x.texto}${x.obs ? ` · ${x.obs}` : ''} (lançado por ${x.por})`, 9.2, 'normal', 2);
-  }
-  if (tem('comentarios')) {
-    secao('Comentários do avaliador');
-    for (const c of r.comentarios) {
-      texto(avRotuloTri(c.tri), 9.3, 'bold');
-      texto(c.texto, 9.3, 'normal', 3);
-    }
-  }
-  if (tem('conclusao')) {
-    secao('Conclusão geral');
-    texto('Conforme registrado pelo avaliador nas avaliações aprovadas do período:', 8.8, 'italic', 0, [120, 110, 108]);
-    for (const c of r.conclusao) {
-      texto(avRotuloTri(c.tri), 9.3, 'bold');
-      if (c.resumo) texto(c.resumo, 9.3, 'normal', 3);
-      if (c.comentarios && !secoes.includes('comentarios')) texto(c.comentarios, 9.3, 'normal', 3);
-    }
-  }
-  const semDados = secoes.filter(k => !r.temDados[k]).map(k => (RL_SECOES.find(x => x[0] === k) || [])[1]).filter(Boolean);
-  if (semDados.length) {
-    y += 4;
-    texto(`Sem dados no período: ${semDados.join(', ')}.`, 8.5, 'italic', 0, [120, 110, 108]);
-  }
-  const total = doc.getNumberOfPages();
-  for (let i = 1; i <= total; i++) {
-    doc.setPage(i);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8);
-    doc.setTextColor(140, 130, 128);
-    doc.text(`Emitido em ${new Date(r.emitidoEm).toLocaleDateString('pt-BR')}`, mx, 290);
-    doc.text(`Página ${i} de ${total}`, 210 - mx, 290, {
-      align: 'right'
-    });
-  }
-  doc.save(`Relatório de avaliação ${r.modelo} - ${(f.nome || '').slice(0, 40)} - ${r.rotulo.replace(/[\/:]/g, '-').slice(0, 60)}.pdf`);
-}
-
-// ---- tela: gerador (configurar → prévia → PDF)
-function AvGeradorRelatorio({
-  f,
-  usuario,
-  registros,
-  avaliacoes,
-  metas,
-  config
-}) {
-  const anoAtual = Number(avHoje().slice(0, 4));
-  const [cursosTodos] = useAvConsulta('cursosProfissionais', [['funcionarioId', '==', f.id]]);
-  const ocorrencias = useAvOcorrencias();
-  const anos = useMemo(() => {
-    const ds = [...registros.filter(r => r.funcionarioId === f.id).map(r => r.dataOcorrido), ...avaliacoes.filter(a => a.funcionarioId === f.id).map(a => avLimites(a.trimestre).inicio)].filter(Boolean).map(d => Number(d.slice(0, 4)));
-    const min = Math.min(anoAtual, ...ds);
-    return Array.from({
-      length: anoAtual - min + 1
-    }, (_, i) => anoAtual - i);
-  }, [registros, avaliacoes, f.id]);
-  const [tipo, setTipo] = useState('trimestral');
-  const [ano, setAno] = useState(anoAtual);
-  const [parte, setParte] = useState(String(Math.floor((Number(avHoje().slice(5, 7)) - 1) / 3) + 1));
-  const [de, setDe] = useState(''),
-    [ate, setAte] = useState('');
-  const [modelo, setModelo] = useState('resumido');
-  const [secoes, setSecoes] = useState(RL_MODELOS.resumido);
-  const [etapa, setEtapa] = useState('config');
-  const [gerando, setGerando] = useState(false);
-  const [erro, setErro] = useState('');
-  const escolherModelo = m => {
-    setModelo(m);
-    setSecoes(RL_MODELOS[m]);
-  };
-  const ajustarParte = t => {
-    setTipo(t);
-    if (RL_PARTES[t]) setParte('1');
-  };
-  const iv = rlIntervalo(tipo, ano, parte, de, ate);
-  const invalido = tipo === 'personalizado' && (!de || !ate || de > ate);
-  const rotulo = rlRotulo(tipo, ano, parte, iv);
-  const r = etapa === 'previa' && !invalido ? rlMontar(f, {
-    registros,
-    avaliacoes,
-    metas,
-    cursos: cursosTodos
-  }, config, iv, rotulo, ocorrencias, modelo, usuario.nome) : null;
-  const alternar = k => setSecoes(x => x.includes(k) ? x.filter(y => y !== k) : RL_SECOES.map(s => s[0]).filter(y => y === k || x.includes(y)));
-  async function pdf() {
-    setGerando(true);
-    setErro('');
-    try {
-      await gerarPdfRelatorioAvaliacao(r, f, secoes);
-    } catch (e) {
-      console.error(e);
-      setErro('Não consegui gerar o PDF.');
-    }
-    setGerando(false);
-  }
-  if (etapa === 'config') return /*#__PURE__*/React.createElement("div", {
-    className: "rl-config"
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "rl-passo"
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "rl-passo-tit"
-  }, /*#__PURE__*/React.createElement("span", null, "1"), " Per\xEDodo"), /*#__PURE__*/React.createElement("div", {
-    className: "av-chips-filtro",
-    role: "group",
-    "aria-label": "Tipo de per\xEDodo"
-  }, RL_PERIODOS.map(([k, n]) => /*#__PURE__*/React.createElement("button", {
-    key: k,
-    type: "button",
-    className: `av-chip ${tipo === k ? 'ativo' : ''}`,
-    onClick: () => ajustarParte(k)
-  }, n))), /*#__PURE__*/React.createElement("div", {
-    className: "rl-periodo-campos"
-  }, tipo !== 'personalizado' && tipo !== 'tudo' && /*#__PURE__*/React.createElement("select", {
-    value: ano,
-    onChange: e => setAno(Number(e.target.value)),
-    "aria-label": "Ano"
-  }, anos.map(a => /*#__PURE__*/React.createElement("option", {
-    key: a,
-    value: a
-  }, a))), RL_PARTES[tipo] && /*#__PURE__*/React.createElement("select", {
-    value: parte,
-    onChange: e => setParte(e.target.value),
-    "aria-label": "Parte do ano"
-  }, RL_PARTES[tipo].map(([k, n]) => /*#__PURE__*/React.createElement("option", {
-    key: k,
-    value: k
-  }, n))), tipo === 'personalizado' && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("label", null, "De ", /*#__PURE__*/React.createElement("input", {
-    type: "date",
-    value: de,
-    onChange: e => setDe(e.target.value),
-    "aria-label": "Data inicial"
-  })), /*#__PURE__*/React.createElement("label", null, "at\xE9 ", /*#__PURE__*/React.createElement("input", {
-    type: "date",
-    value: ate,
-    onChange: e => setAte(e.target.value),
-    "aria-label": "Data final"
-  })))), invalido ? /*#__PURE__*/React.createElement("div", {
-    className: "av-dica"
-  }, "Escolha a data inicial e a final (a inicial antes da final).") : /*#__PURE__*/React.createElement("div", {
-    className: "rl-periodo-rotulo"
-  }, rotulo)), /*#__PURE__*/React.createElement("div", {
-    className: "rl-passo"
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "rl-passo-tit"
-  }, /*#__PURE__*/React.createElement("span", null, "2"), " Modelo"), /*#__PURE__*/React.createElement("div", {
-    className: "rl-modelos"
-  }, [['resumido', 'Resumido', 'Dados, média, principais pontos positivos e de melhoria, resumo das metas e conclusão.'], ['completo', 'Completo', 'Tudo do resumido mais histórico, notas por critério, registros, feedbacks, formação, metas, faltas e comentários.']].map(([k, n, d]) => /*#__PURE__*/React.createElement("button", {
-    key: k,
-    type: "button",
-    className: `rl-modelo ${modelo === k ? 'ativo' : ''}`,
-    onClick: () => escolherModelo(k),
-    "aria-pressed": modelo === k
-  }, /*#__PURE__*/React.createElement("strong", null, n), /*#__PURE__*/React.createElement("span", null, d))))), /*#__PURE__*/React.createElement("div", {
-    className: "rl-passo"
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "rl-passo-tit"
-  }, /*#__PURE__*/React.createElement("span", null, "3"), " Informa\xE7\xF5es inclu\xEDdas"), /*#__PURE__*/React.createElement("div", {
-    className: "rl-secoes"
-  }, RL_SECOES.map(([k, n]) => /*#__PURE__*/React.createElement("label", {
-    key: k,
-    className: "av-check"
-  }, /*#__PURE__*/React.createElement("input", {
-    type: "checkbox",
-    checked: secoes.includes(k),
-    onChange: () => alternar(k)
-  }), " ", n)))), /*#__PURE__*/React.createElement("div", {
-    className: "av-acoes"
-  }, /*#__PURE__*/React.createElement("button", {
-    type: "button",
-    className: "btn",
-    disabled: invalido || !secoes.length,
-    onClick: () => {
-      setEtapa('previa');
-      avTopo();
-    }
-  }, "Ver pr\xE9via")));
-  const Sec = ({
-    k,
-    titulo,
-    children
-  }) => secoes.includes(k) && r.temDados[k] ? /*#__PURE__*/React.createElement("section", {
-    className: "rg-secao"
-  }, /*#__PURE__*/React.createElement("h4", null, titulo), children) : null;
-  const Reg = x => /*#__PURE__*/React.createElement("li", {
-    key: x.data + x.descricao
-  }, /*#__PURE__*/React.createElement("span", {
-    className: "rg-data"
-  }, rgData(x.data)), " ", /*#__PURE__*/React.createElement("strong", null, x.tipo), " \xB7 ", x.categoria, /*#__PURE__*/React.createElement("div", {
-    className: "rg-texto"
-  }, x.descricao), /*#__PURE__*/React.createElement("div", {
-    className: "rg-meta"
-  }, "por ", x.por, x.anexos ? ` · 📎 ${x.anexos}` : ''));
-  const semDados = secoes.filter(k => !r.temDados[k]).map(k => (RL_SECOES.find(x => x[0] === k) || [])[1]);
-  return /*#__PURE__*/React.createElement("div", {
-    className: "rl-previa"
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "rl-previa-cab"
-  }, /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("strong", null, "Pr\xE9via \u2014 relat\xF3rio ", modelo), /*#__PURE__*/React.createElement("div", {
-    className: "av-sub"
-  }, f.nome, " \xB7 ", rotulo)), /*#__PURE__*/React.createElement("div", {
-    className: "rl-previa-acoes"
-  }, /*#__PURE__*/React.createElement("button", {
-    type: "button",
-    className: "btn secundario",
-    onClick: () => setEtapa('config')
-  }, "\u2039 Alterar sele\xE7\xF5es"), /*#__PURE__*/React.createElement("button", {
-    type: "button",
-    className: "btn",
-    onClick: pdf,
-    disabled: gerando
-  }, gerando ? 'Gerando PDF…' : '⬇ Gerar PDF'))), erro && /*#__PURE__*/React.createElement("div", {
-    className: "av-erro"
-  }, erro), /*#__PURE__*/React.createElement("div", {
-    className: "rg-corpo"
-  }, /*#__PURE__*/React.createElement(Sec, {
-    k: "dados",
-    titulo: "Dados do colaborador"
-  }, /*#__PURE__*/React.createElement("dl", {
-    className: "rg-ident"
-  }, r.ident.map(([a, b]) => /*#__PURE__*/React.createElement(React.Fragment, {
-    key: a
-  }, /*#__PURE__*/React.createElement("dt", null, a), /*#__PURE__*/React.createElement("dd", null, b))))), /*#__PURE__*/React.createElement(Sec, {
-    k: "notas",
-    titulo: "Notas e pontua\xE7\xF5es"
-  }, r.mediaGeral != null && /*#__PURE__*/React.createElement("div", {
-    className: "rg-total"
-  }, "M\xE9dia das avalia\xE7\xF5es aprovadas no per\xEDodo (", r.qtdMedias, "): ", /*#__PURE__*/React.createElement("strong", null, rlNota(r.mediaGeral))), r.finais.filter(a => a.media != null).length >= 2 && /*#__PURE__*/React.createElement("div", {
-    className: "rl-grafico"
-  }, r.finais.filter(a => a.media != null).map(a => /*#__PURE__*/React.createElement("div", {
-    key: a.trimestre,
-    className: "rl-barra"
-  }, /*#__PURE__*/React.createElement("span", null, avRotuloTri(a.trimestre)), /*#__PURE__*/React.createElement("span", {
-    className: "rl-trilho"
-  }, /*#__PURE__*/React.createElement("span", {
-    style: {
-      width: `${a.media / 5 * 100}%`
-    }
-  })), /*#__PURE__*/React.createElement("b", null, rlNota(a.media))))), modelo === 'completo' && r.finais.map(a => /*#__PURE__*/React.createElement("div", {
-    key: a.trimestre,
-    className: "rg-sub"
-  }, /*#__PURE__*/React.createElement("h5", null, avRotuloTri(a.trimestre), " \u2014 m\xE9dia ", rlNota(a.media)), /*#__PURE__*/React.createElement("ul", {
-    className: "rg-lista"
-  }, a.notas.map((n, i) => /*#__PURE__*/React.createElement("li", {
-    key: i
-  }, n.criterio, " (peso ", n.peso, "): ", /*#__PURE__*/React.createElement("strong", null, n.nota), " \u2014 ", AV_ESCALA[n.nota])))))), /*#__PURE__*/React.createElement(Sec, {
-    k: "historico",
-    titulo: "Hist\xF3rico de avalia\xE7\xF5es"
-  }, /*#__PURE__*/React.createElement("ul", {
-    className: "rg-lista"
-  }, r.avaliacoes.map(a => /*#__PURE__*/React.createElement("li", {
-    key: a.trimestre
-  }, /*#__PURE__*/React.createElement("strong", null, avRotuloTri(a.trimestre)), " \u2014 ", a.status, a.final && a.media != null ? ` · média ${rlNota(a.media)}` : '', a.final ? /*#__PURE__*/React.createElement("div", {
-    className: "rg-meta"
-  }, "Aprovada", a.aprovadaEm ? ` em ${rgData(a.aprovadaEm)}` : '', a.aprovadoPor ? ` por ${a.aprovadoPor}` : '', a.feedbackEm ? ` · feedback em ${rgData(a.feedbackEm)}` : '') : /*#__PURE__*/React.createElement("div", {
-    className: "rg-meta"
-  }, "Ainda n\xE3o aprovada: conte\xFAdo e notas n\xE3o s\xE3o apresentados."))))), /*#__PURE__*/React.createElement(Sec, {
-    k: "registros",
-    titulo: `Registros diários (${r.registros.length})`
-  }, /*#__PURE__*/React.createElement("ul", {
-    className: "rg-lista"
-  }, r.registros.map(Reg))), [['positivos', modelo === 'resumido' ? 'Principais pontos positivos' : 'Pontos positivos', r.positivos, r.pontosAvaliacao.positivos], ['melhorias', modelo === 'resumido' ? 'Principais pontos de melhoria' : 'Pontos de melhoria', r.melhorias, r.pontosAvaliacao.melhorias]].map(([k, t, l, av]) => /*#__PURE__*/React.createElement(Sec, {
-    key: k,
-    k: k,
-    titulo: t
-  }, av.length > 0 && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
-    className: "rg-meta"
-  }, "Das avalia\xE7\xF5es aprovadas"), /*#__PURE__*/React.createElement("ul", {
-    className: "rg-lista"
-  }, av.map((p, i) => /*#__PURE__*/React.createElement("li", {
-    key: i
-  }, p.t, " ", /*#__PURE__*/React.createElement("span", {
-    className: "rg-meta"
-  }, "(", avRotuloTri(p.tri), ")"))))), l.length > 0 && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
-    className: "rg-meta"
-  }, modelo === 'resumido' ? `Registros mais recentes (até ${RL_MAX_RESUMO})` : 'Registros do período'), /*#__PURE__*/React.createElement("ul", {
-    className: "rg-lista"
-  }, l.map(Reg))))), /*#__PURE__*/React.createElement(Sec, {
-    k: "feedbacks",
-    titulo: "Feedbacks"
-  }, /*#__PURE__*/React.createElement("ul", {
-    className: "rg-lista"
-  }, r.feedbacks.map(Reg))), /*#__PURE__*/React.createElement(Sec, {
-    k: "formacao",
-    titulo: "Cursos e forma\xE7\xF5es"
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "rg-total"
-  }, avPlural(r.cursos.length, 'formação', 'formações'), r.horas ? ` · ${fpHoras(r.horas)}` : '', " \xB7 ", r.cursos.filter(c => c.certificado).length, " com certificado"), /*#__PURE__*/React.createElement("ul", {
-    className: "rg-lista"
-  }, r.cursos.map((c, i) => /*#__PURE__*/React.createElement("li", {
-    key: i
-  }, /*#__PURE__*/React.createElement("strong", null, c.nome), " \u2014 ", c.situacao, /*#__PURE__*/React.createElement("div", {
-    className: "rg-meta"
-  }, [c.tipo, c.instituicao, c.carga ? fpHoras(c.carga) : '', c.fim ? `${c.previsao ? 'previsão' : 'conclusão'} ${rgData(c.fim)}` : ''].filter(Boolean).join(' · ')), /*#__PURE__*/React.createElement("div", {
-    className: c.certificado ? 'rg-cert ok' : 'rg-cert'
-  }, c.certificado ? '📎 Certificado anexado' : 'Sem certificado anexado'))))), /*#__PURE__*/React.createElement(Sec, {
-    k: "metas",
-    titulo: modelo === 'resumido' ? 'Resumo das metas' : 'Metas e evolução'
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "rg-total"
-  }, rlResumoMetas(r.metas)), /*#__PURE__*/React.createElement("div", {
-    className: "rl-grafico"
-  }, r.metas.map((m, i) => /*#__PURE__*/React.createElement("div", {
-    key: i,
-    className: "rl-barra"
-  }, /*#__PURE__*/React.createElement("span", null, m.titulo), /*#__PURE__*/React.createElement("span", {
-    className: `rl-trilho ${m.status === 'Atrasada' ? 'atrasada' : ''}`
-  }, /*#__PURE__*/React.createElement("span", {
-    style: {
-      width: `${m.progresso}%`
-    }
-  })), /*#__PURE__*/React.createElement("b", null, m.progresso, "%")))), modelo === 'completo' && /*#__PURE__*/React.createElement("ul", {
-    className: "rg-lista"
-  }, r.metas.map((m, i) => /*#__PURE__*/React.createElement("li", {
-    key: i
-  }, /*#__PURE__*/React.createElement("strong", null, m.titulo), " \u2014 ", m.status, m.prazo ? ` · prazo ${rgData(m.prazo)}` : '', m.acoes ? ` · ${m.acoesFeitas}/${m.acoes} ações` : '', m.comentarios.map((c, j) => /*#__PURE__*/React.createElement("div", {
-    key: j,
-    className: "rg-meta"
-  }, rgData(c.data), " \u2014 ", c.por, ": ", c.texto)))))), /*#__PURE__*/React.createElement(Sec, {
-    k: "faltas",
-    titulo: "Faltas e atrasos (Comiss\xE3o)"
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "rg-meta"
-  }, "N\xE3o alteram a nota."), /*#__PURE__*/React.createElement("ul", {
-    className: "rg-lista"
-  }, r.faltas.map((x, i) => /*#__PURE__*/React.createElement("li", {
-    key: i
-  }, /*#__PURE__*/React.createElement("span", {
-    className: "rg-data"
-  }, rgData(x.data)), " ", x.texto, x.obs ? ` · ${x.obs}` : '', /*#__PURE__*/React.createElement("div", {
-    className: "rg-meta"
-  }, "lan\xE7ado por ", x.por))))), /*#__PURE__*/React.createElement(Sec, {
-    k: "comentarios",
-    titulo: "Coment\xE1rios do avaliador"
-  }, /*#__PURE__*/React.createElement("ul", {
-    className: "rg-lista"
-  }, r.comentarios.map((c, i) => /*#__PURE__*/React.createElement("li", {
-    key: i
-  }, /*#__PURE__*/React.createElement("strong", null, avRotuloTri(c.tri)), /*#__PURE__*/React.createElement("div", {
-    className: "rg-texto"
-  }, c.texto))))), /*#__PURE__*/React.createElement(Sec, {
-    k: "conclusao",
-    titulo: "Conclus\xE3o geral"
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "rg-meta"
-  }, "Conforme registrado pelo avaliador nas avalia\xE7\xF5es aprovadas do per\xEDodo."), /*#__PURE__*/React.createElement("ul", {
-    className: "rg-lista"
-  }, r.conclusao.map((c, i) => /*#__PURE__*/React.createElement("li", {
-    key: i
-  }, /*#__PURE__*/React.createElement("strong", null, avRotuloTri(c.tri)), c.resumo && /*#__PURE__*/React.createElement("div", {
-    className: "rg-texto"
-  }, c.resumo))))), semDados.length > 0 && /*#__PURE__*/React.createElement("div", {
-    className: "rl-sem-dados"
-  }, "Sem dados no per\xEDodo: ", semDados.join(', '), ".")));
-}
-// ---- área "Relatórios de avaliação" da ficha
+// (o gerador de relatório separado foi removido: o sistema tem um único relatório oficial — gerarPdfAvaliacao)
+// ---- área "Relatórios de avaliação" da ficha: só abre o relatório oficial e mostra a evolução
 function AvAreaRelatorios({
   f,
   usuario,
@@ -14262,27 +13851,21 @@ function AvAreaRelatorios({
   metas,
   config
 }) {
-  const [aba, setAba] = useState('gerar');
+  // um único relatório: esta área só abre o relatório oficial (o mesmo da Avaliação do trimestre)
+  const [aba, setAba] = useState('pdfs');
   return /*#__PURE__*/React.createElement("div", {
     className: "rl-area"
   }, /*#__PURE__*/React.createElement("div", {
     className: "av-chips-filtro rl-abas",
     role: "tablist"
-  }, [['gerar', '📄 Gerar relatório'], ['pdfs', '⭐ PDFs das avaliações'], ['evolucao', '📈 Evolução']].map(([k, n]) => /*#__PURE__*/React.createElement("button", {
+  }, [['pdfs', '📄 Relatório oficial'], ['evolucao', '📈 Evolução']].map(([k, n]) => /*#__PURE__*/React.createElement("button", {
     key: k,
     type: "button",
     role: "tab",
     "aria-selected": aba === k,
     className: `av-chip ${aba === k ? 'ativo' : ''}`,
     onClick: () => setAba(k)
-  }, n))), aba === 'gerar' && /*#__PURE__*/React.createElement(AvGeradorRelatorio, {
-    f: f,
-    usuario: usuario,
-    registros: registros,
-    avaliacoes: avaliacoes,
-    metas: metas,
-    config: config
-  }), aba === 'pdfs' && /*#__PURE__*/React.createElement(AvRelatorios, {
+  }, n))), aba === 'pdfs' && /*#__PURE__*/React.createElement(AvRelatorios, {
     usuario: usuario,
     funcionarios: funcionarios,
     avaliacoes: avaliacoes,

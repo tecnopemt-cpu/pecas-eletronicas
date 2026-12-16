@@ -436,14 +436,33 @@ try {
   const cursoCertId = cursosI[0] && cursosI[0].certificado && cursosI[0].certificado.id;
   const certI = (await listar('certificadosPartes')).filter(p => p.certificadoId === cursoCertId);
   passo('formação: gestão cadastra curso com certificado (regras aceitam curso + certificado em partes)', cursosI.length === 1 && cursosI[0].funcionarioId === 'FUN' && cursosI[0].certificado && certI.length === cursosI[0].certificado.partes && certI.length >= 2, JSON.stringify(cursosI.map(c => c.nome)) + ' ' + certI.length + ' ' + w.erros.join('|'));
-  // relatório de avaliação (gerador): só leituras, com as regras valendo (gestão lê registros, avaliações, metas e cursos)
+  // relatório único: a área "Relatórios de avaliação" só abre o MESMO relatório oficial (sem segundo gerador)
+  etapa = 'relatório oficial';
   await w.page.locator('.av-secao-cab .av-voltar').click(); await w.page.locator('.av-area[data-secao=relatorios]').click(); await esperar(800);
-  await w.page.locator('.rl-passo').first().locator('.av-chip', { hasText: 'Todo o histórico' }).click();
-  await w.page.locator('.rl-modelo strong', { hasText: /^Completo$/ }).click();
-  await w.page.locator('.rl-config button', { hasText: 'Ver prévia' }).click();
-  await w.page.waitForSelector('.rl-previa', { timeout: 20000 }).catch(() => {}); await esperar(800);
-  const rgT = await w.page.locator('.rl-previa').innerText().catch(() => '');
-  passo('relatório de avaliação: monta com as regras valendo (registro com anexo, avaliação aprovada, meta e curso do Fábio)', /Organizou a bancada e as peças/.test(rgT) && /📎 1/.test(rgT) && /Aprovada/.test(rgT) && /Conferir as peças antes de separar/.test(rgT) && /Eletrônica de Potência/.test(rgT) && /Certificado anexado/.test(rgT), rgT.slice(0, 300));
+  const semGerador = await w.page.locator('.rl-config, .rl-modelo, .rl-previa').count() === 0 && await w.page.locator('.rl-abas button', { hasText: 'Gerar relatório' }).count() === 0;
+  const [dl] = await Promise.all([w.page.waitForEvent('download', { timeout: 20000 }).catch(() => null), w.page.locator('button', { hasText: 'Abrir relatório oficial' }).first().click()]);
+  let pdfT = '';
+  if (dl) { const caminho = await dl.path().catch(() => null); if (caminho) pdfT = (await import('node:fs')).readFileSync(caminho, 'latin1'); }
+  passo('relatório único: a área Relatórios não tem segundo gerador e abre o relatório oficial', semGerador && !!dl && /^Avaliação de desempenho - Fábio/.test(dl.suggestedFilename()) && pdfT.startsWith('%PDF'), JSON.stringify({ semGerador, arquivo: dl && dl.suggestedFilename() }));
+  passo('relatório único: reúne nota, resumo, pontos, evolução, metas, cursos, plano, comentários e feedback', ['NOTA FINAL', 'RESUMO DO DESEMPENHO', 'PONTOS POSITIVOS', 'PONTOS QUE PRECISAM MELHORAR', 'EVOLU', 'METAS E RESULTADOS', 'CURSOS E FORMA', 'PLANO DE DESENVOLVIMENTO', 'COMENT', 'FEEDBACK E CONCLUS', 'Eletr', 'Relat'].every(t => pdfT.includes(t)) && !/PERFIL DE ACESSO|Usu.rio cadastrado|DADOS CADASTRAIS/i.test(pdfT), ['NOTA FINAL', 'RESUMO DO DESEMPENHO', 'PONTOS POSITIVOS', 'PONTOS QUE PRECISAM MELHORAR', 'EVOLU', 'METAS E RESULTADOS', 'CURSOS E FORMA', 'PLANO DE DESENVOLVIMENTO', 'COMENT', 'FEEDBACK E CONCLUS', 'Eletr', 'Relat'].filter(t => !pdfT.includes(t)).join(','));
+  // excluir meta: cancelar não muda nada; confirmar marca como excluída (auditoria), some da tela, avaliação continua
+  etapa = 'excluir meta';
+  await w.page.locator('.av-secao-cab .av-voltar').click().catch(() => {}); await w.page.locator('.av-area[data-secao=metas]').click(); await esperar(800);
+  await w.page.locator('.av-meta-card', { hasText: 'Conferir as peças antes de separar' }).locator('.av-meta-btn').click(); await esperar(500);
+  const modalMeta = w.page.locator('.modal', { hasText: 'Excluir meta' });
+  await modalMeta.locator('button', { hasText: 'Excluir meta' }).click();
+  await modalMeta.locator('.av-confirma-exclusao button', { hasText: 'Cancelar' }).click(); await esperar(600);
+  const metaAntes = (await listar('avaliacaoMetas')).find(m => /Conferir as peças/.test(m.descricao || ''));
+  const aindaAberta = await modalMeta.locator('button', { hasText: 'Salvar meta' }).count() === 1;
+  passo('excluir meta: "Cancelar" não exclui nada', !!metaAntes && !metaAntes.excluida && aindaAberta, JSON.stringify({ excluida: metaAntes && metaAntes.excluida, aindaAberta }));
+  await modalMeta.locator('button', { hasText: 'Excluir meta' }).click();
+  await modalMeta.locator('input[aria-label="Motivo da exclusão"]').fill('cadastrada em duplicidade');
+  await modalMeta.locator('button', { hasText: 'Sim, excluir meta' }).click(); await esperar(1500);
+  const metaDepois = (await listar('avaliacaoMetas')).find(m => m.id === metaAntes.id);
+  const cardSumiu = await w.page.locator('.av-meta-card', { hasText: 'Conferir as peças antes de separar' }).count() === 0;
+  passo('excluir meta: marca como excluída (sem apagar), registra quem/quando/motivo e some da tela na hora', !!metaDepois && metaDepois.excluida === true && metaDepois.excluidaPorNome === 'Walter Teste' && !!metaDepois.excluidaEm && metaDepois.visivelFuncionario === false && (metaDepois.historico || []).some(h => /excluiu a meta \(motivo: cadastrada em duplicidade\)/.test(h.texto)) && cardSumiu, JSON.stringify({ ex: metaDepois && metaDepois.excluida, cardSumiu }));
+  const avAntigas = await listar('avaliacoesTrimestrais'), pubAntigas = await listar('avaliacoesPublicadas');
+  passo('excluir meta: avaliações e publicações anteriores continuam intactas', avAntigas.length >= 1 && pubAntigas.some(p => p.funcionarioId === 'FUN'));
   passo('relatório geral: não grava nada', !(await ler('resumosProfissionais/FUN')));
   // Fluxo de Avaliação (organograma): o Master monta uma linha pela tela e grava as permissões derivadas
   etapa = 'fluxo de avaliação';
