@@ -12627,7 +12627,13 @@ function AbaMinhaAvaliacao({
     style: {
       marginBottom: 10
     }
-  }, "Aqui aparecem s\xF3 as suas avalia\xE7\xF5es depois que o respons\xE1vel envia. Voc\xEA pode consultar e baixar o PDF oficial; n\xE3o \xE9 poss\xEDvel alterar."), serie.length > 0 && h("div", {
+  }, "Aqui aparecem s\xF3 as suas avalia\xE7\xF5es depois que o respons\xE1vel envia. Voc\xEA pode consultar e baixar o PDF oficial; n\xE3o \xE9 poss\xEDvel alterar."), (publicadas || []).length > 0 && serie.length === 0 && h("div", {
+    className: "minha-av-evolucao"
+  }, h("div", {
+    className: "av-secao-titulo"
+  }, "Evolu\xE7\xE3o trimestral"), h("div", {
+    className: "av-dica"
+  }, "As avalia\xE7\xF5es enviadas ainda n\xE3o t\xEAm nota final para montar o gr\xE1fico.")), serie.length > 0 && h("div", {
     className: "minha-av-evolucao"
   }, h("div", {
     className: "av-secao-titulo"
