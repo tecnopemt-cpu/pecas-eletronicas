@@ -349,7 +349,8 @@ service cloud.firestore {
     }
     match /avaliacoesTrimestrais/{id} {
       allow write: if restauracao();
-      allow read: if gestorLe(resource.data.funcionarioId) || backup();
+      // (resource == null: conferir se a avaliação do trimestre já existe antes de gerar — não revela nada)
+      allow read: if (resource == null && gestor()) || gestorLe(resource.data.funcionarioId) || backup();
       // uma por funcionário e trimestre (id = funcionario_AAAA-Tn), nasce como rascunho
       allow create: if gestor() && alvoPermitido(request.resource.data.funcionarioId)
         && id == request.resource.data.funcionarioId + '_' + request.resource.data.trimestre
