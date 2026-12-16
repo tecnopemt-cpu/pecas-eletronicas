@@ -8799,6 +8799,8 @@ function avPublicacao(av, funcionario, config, metasNovas) {
     trimestre: av.trimestre,
     aprovadaEm: av.aprovadaEm || new Date().toISOString(),
     aprovadoPorNome: av.aprovadoPorNome || '',
+    avaliadorNome: av.aprovadoPorNome || av.revisadoPorNome || av.geradoPorNome || '',
+    preenchidaPorNome: av.revisadoPorNome || av.geradoPorNome || '',
     resumo: c.resumo || '',
     pontosPositivos: limpar(c.pontosPositivos),
     melhorias: limpar(c.melhorias),
@@ -8933,10 +8935,11 @@ async function gerarPdfAvaliacao(p, preliminar, formacao, anterior) {
   desenharCampoTimbrado(doc, 'Cargo / função', p.cargo || '-', mx + 110, y);
   y += 11;
   desenharCampoTimbrado(doc, 'Período avaliado', avRotuloTri(p.trimestre), mx, y);
-  desenharCampoTimbrado(doc, 'Avaliador', p.aprovadoPorNome || '-', mx + 110, y);
+  const avaliadorNome = p.aprovadoPorNome || p.avaliadorNome || '';
+  desenharCampoTimbrado(doc, 'Avaliador', avaliadorNome || '-', mx + 110, y);
   y += 11;
   desenharCampoTimbrado(doc, 'Data da avaliação', !preliminar && p.aprovadaEm ? new Date(p.aprovadaEm).toLocaleDateString('pt-BR') : '-', mx, y);
-  if (p.liberadaEm) desenharCampoTimbrado(doc, 'Liberada ao funcionário', new Date(p.liberadaEm).toLocaleDateString('pt-BR'), mx + 110, y);
+  desenharCampoTimbrado(doc, 'Preenchida por', p.preenchidaPorNome || avaliadorNome || '-', mx + 110, y);
   y += 8;
   // ---- destaque: nota e resultados
   const metasAnt = p.metasAnteriores || [];
@@ -9029,10 +9032,16 @@ async function gerarPdfAvaliacao(p, preliminar, formacao, anterior) {
   doc.setLineWidth(0.3);
   doc.line(mx, y, mx + 75, y);
   doc.line(210 - mx - 75, y, 210 - mx, y);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.setTextColor(...TXT);
+  doc.text(doc.splitTextToSize(avaliadorNome || ' ', 75)[0], mx, y + 5);
+  doc.text(doc.splitTextToSize(p.funcionarioNome || ' ', 75)[0], 210 - mx - 75, y + 5);
+  doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   doc.setTextColor(...FRACO);
-  doc.text('Avaliador', mx, y + 4.5);
-  doc.text('Funcionário', 210 - mx - 75, y + 4.5);
+  doc.text('Avaliador', mx, y + 9.5);
+  doc.text('Funcionário avaliado', 210 - mx - 75, y + 9.5);
   const total = doc.getNumberOfPages();
   for (let i = 1; i <= total; i++) {
     doc.setPage(i);
@@ -9223,6 +9232,7 @@ function AvEditorAvaliacao({
         evidenciasSuficientes: !!av.evidenciasSuficientes,
         totalRegistros: av.totalRegistros || 0,
         revisadoEm: new Date().toISOString(),
+        revisadoPorNome: usuario.nome || '',
         historico: [...(avaliacao.historico || []), hist('salvou a revisão')]
       });
       setMsg('✓ Revisão salva.');
@@ -9474,7 +9484,9 @@ function AvEditorAvaliacao({
     className: `av-status s-${avaliacao.status}`
   }, AV_STATUS[avaliacao.status]), avaliacao.aprovadoPorNome && (avaliacao.status === 'aprovada' || avaliacao.status === 'feedback') ? ` · aprovada por ${avaliacao.aprovadoPorNome}` : '', /*#__PURE__*/React.createElement(AvSeloLiberacao, {
     a: avaliacao
-  }), avaliacao.encaminhadaEm ? /*#__PURE__*/React.createElement("span", {
+  }), /*#__PURE__*/React.createElement("span", {
+    className: "av-enviada av-preenchida"
+  }, "\u270D\uFE0F Preenchida por ", avaliacao.revisadoPorNome || avaliacao.geradoPorNome || '-', avaliacao.revisadoEm ? ` (última alteração ${quandoBrasilia(avaliacao.revisadoEm)})` : avaliacao.geradoEm ? ` (gerada ${quandoBrasilia(avaliacao.geradoEm)})` : ''), avaliacao.encaminhadaEm ? /*#__PURE__*/React.createElement("span", {
     className: "av-enviada"
   }, "\uD83D\uDCE8 Liberada em ", quandoBrasilia(avaliacao.encaminhadaEm), avaliacao.encaminhadaPorNome ? ` por ${avaliacao.encaminhadaPorNome}` : '') : null, !podeAgir ? /*#__PURE__*/React.createElement("span", {
     className: "av-enviada"
@@ -9780,7 +9792,8 @@ function AvEditorAvaliacao({
     onClick: () => avGerarPdf({
       ...avPublicacao({
         ...av,
-        aprovadoPorNome: ''
+        aprovadoPorNome: '',
+        revisadoPorNome: usuario.nome || av.revisadoPorNome || ''
       }, funcionario, config, (metas || []).filter(m => m.origemAvaliacaoId === avaliacao.id)),
       pontualidade: contOc
     }, true)
@@ -12250,7 +12263,7 @@ function AvMinhas({
     nota: p.media
   }) : null, /*#__PURE__*/React.createElement("div", {
     className: "av-dica"
-  }, p.liberadaEm ? `Liberada em ${quandoBrasilia(p.liberadaEm)}${p.liberadaPorNome ? ' por ' + p.liberadaPorNome : ''}` : '', p.retificadaEm ? ' · versão retificada' : '')), /*#__PURE__*/React.createElement("p", {
+  }, `Avaliado: ${p.funcionarioNome || usuario.nome || '-'} · Avaliador: ${p.aprovadoPorNome || p.avaliadorNome || '-'}${p.preenchidaPorNome && p.preenchidaPorNome !== (p.aprovadoPorNome || p.avaliadorNome) ? ` · preenchida por ${p.preenchidaPorNome}` : ''}`, p.liberadaEm ? ` · enviada em ${quandoBrasilia(p.liberadaEm)}${p.liberadaPorNome ? ' por ' + p.liberadaPorNome : ''}` : '', p.retificadaEm ? ' · versão retificada' : '')), /*#__PURE__*/React.createElement("p", {
     className: "av-texto"
   }, p.resumo), [['pontosPositivos', 'Pontos positivos'], ['melhorias', 'Oportunidades de melhoria'], ['evolucao', 'Evolução'], ['compromissos', 'Compromissos'], ['planoDesenvolvimento', 'Plano de desenvolvimento']].map(([k, t]) => (p[k] || []).length ? /*#__PURE__*/React.createElement("div", {
     key: k
