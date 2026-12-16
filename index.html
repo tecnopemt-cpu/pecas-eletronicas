@@ -8891,7 +8891,7 @@ async function gerarPdfAvaliacao(p, preliminar, formacao, anterior) {
   doc.text('RESULTADOS DO PERÍODO', rx, caixaY + 7);
   doc.setFontSize(9.5);
   doc.setTextColor(...TXT);
-  const res = [metasAnt.length ? `Metas: ${concl} de ${metasAnt.length} concluída${metasAnt.length > 1 ? 's' : ''}` : 'Metas: nenhuma meta no período', anterior && p.media ? `Evolução: ${avTxtNota(anterior.media)} (${avRotuloTri(anterior.trimestre)}) → ${avTxtNota(p.media)}` : 'Evolução: primeira avaliação registrada', p.pontualidade ? `Faltas: ${p.pontualidade.faltas || 0} · Atrasos: ${p.pontualidade.atrasos || 0}` : ''].filter(Boolean);
+  const res = [metasAnt.length ? `Metas: ${concl} de ${metasAnt.length} concluída${metasAnt.length > 1 ? 's' : ''}` : 'Metas: nenhuma meta no período', anterior && p.media ? `Evolução: ${avTxtNota(anterior.media)} no ${avRotuloTri(anterior.trimestre)}, agora ${avTxtNota(p.media)}` : 'Evolução: primeira avaliação registrada', p.pontualidade ? `Faltas: ${p.pontualidade.faltas || 0} · Atrasos: ${p.pontualidade.atrasos || 0}` : ''].filter(Boolean);
   res.forEach((t, i) => doc.text(doc.splitTextToSize(t, 210 - mx - rx - 4)[0], rx, caixaY + 14 + i * 6));
   y = caixaY + caixaH + 2;
   // ---- conteúdo
