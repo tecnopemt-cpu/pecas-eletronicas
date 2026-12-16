@@ -12003,6 +12003,7 @@ function AvConfiguracoes({
 
 // ---- relatórios (PDF só de avaliação aprovada)
 function AvRelatorios({
+  aoAbrir,
   usuario,
   funcionarios,
   avaliacoes,
@@ -12027,7 +12028,7 @@ function AvRelatorios({
     value: x.id
   }, x.nome)))), /*#__PURE__*/React.createElement("div", {
     className: "av-dica"
-  }, "Este \xE9 o mesmo relat\xF3rio oficial gerado em \u201CAvalia\xE7\xE3o do trimestre\u201D \u2014 n\xE3o existe outro modelo. Ele s\xF3 sai como oficial depois de a avalia\xE7\xE3o ser aprovada; antes disso, quem avalia pode ver a vers\xE3o preliminar."), lista.length === 0 ? /*#__PURE__*/React.createElement("div", {
+  }, "Hist\xF3rico da equipe. \u201CAbrir\u201D leva \xE0 mesma avalia\xE7\xE3o do trimestre; o PDF \xE9 o mesmo relat\xF3rio oficial."), lista.length === 0 ? /*#__PURE__*/React.createElement("div", {
     className: "av-vazio"
   }, "Nenhuma avalia\xE7\xE3o ainda.") : /*#__PURE__*/React.createElement("div", {
     className: "av-tabela-wrap"
@@ -12048,11 +12049,17 @@ function AvRelatorios({
       className: `av-status s-${a.status}`
     }, AV_STATUS[a.status])), /*#__PURE__*/React.createElement("td", {
       "data-rotulo": "M\xE9dia"
-    }, a.media ? String(a.media).replace('.', ',') : '—'), /*#__PURE__*/React.createElement("td", null, aprovada ? /*#__PURE__*/React.createElement("button", {
+    }, a.media ? String(a.media).replace('.', ',') : '—'), /*#__PURE__*/React.createElement("td", {
+      className: "av-acoes-linha"
+    }, aoAbrir && /*#__PURE__*/React.createElement("button", {
+      type: "button",
+      className: "btn secundario pequeno",
+      onClick: () => aoAbrir(a.funcionarioId, 'avaliacoes')
+    }, "Abrir"), aprovada ? /*#__PURE__*/React.createElement("button", {
       type: "button",
       className: "btn pequeno",
       onClick: () => avGerarPdf(avPublicacao(a, f, config, metas.filter(m => m.origemAvaliacaoId === a.id)), false)
-    }, "Abrir relat\xF3rio oficial") : avPodeAvaliar(usuario, f) ? /*#__PURE__*/React.createElement("button", {
+    }, "PDF") : avPodeAvaliar(usuario, f) ? /*#__PURE__*/React.createElement("button", {
       type: "button",
       className: "btn secundario pequeno",
       onClick: () => avGerarPdf(avPublicacao(a, f, config, metas.filter(m => m.origemAvaliacaoId === a.id)), true)
@@ -12488,8 +12495,8 @@ function AvPerfilColaborador({
   const ocorrencias = useAvOcorrencias();
   const s = avSituacao(f, tri, avaliacoes, registros, config, ocorrencias);
   const [cursos] = useFpCursos(f.id);
-  const titulo = AV_SECOES_PERFIL.find(x => x[0] === secao);
-  const extra = AV_SECOES_EXTRAS[secao];
+  const titulo = secao === 'relatorios' ? null : AV_SECOES_PERFIL.find(x => x[0] === secao);
+  const extra = AV_SECOES_EXTRAS[secao === 'relatorios' ? 'avaliacoes' : secao];
   const ir = k => {
     setSecao(k);
     avTopo();
@@ -12501,8 +12508,10 @@ function AvPerfilColaborador({
     registros: `${avPlural(s.registros.length, 'registro', 'registros')} no trimestre · ↑ ${s.pos} · − ${s.neg} · ⏱ ${s.oc.faltas} falta(s), ${s.oc.atrasos} atraso(s)`,
     cursos: cursos.length ? `${avPlural(cursos.length, 'formação', 'formações')}${cursos.some(c => fpSituacaoDe(c) === 'em_andamento') ? ` · ${cursos.filter(c => fpSituacaoDe(c) === 'em_andamento').length} em andamento` : ''}` : 'nenhuma cadastrada',
     metas: ms.length ? `${abertas} em aberto${atrasadas ? ` · ${atrasadas} atrasada${atrasadas > 1 ? 's' : ''}` : ''}` : 'nenhuma meta',
-    relatorios: `${avPlural(avaliacoes.filter(a => a.funcionarioId === f.id).length, 'avaliação', 'avaliações')} no histórico`
+    avaliacoes: `${s.a ? AV_STATUS[s.status] : 'não gerada'} no trimestre · ${avPlural(avaliacoes.filter(a => a.funcionarioId === f.id).length, 'avaliação', 'avaliações')} no histórico`
   };
+  // um só lugar para a avaliação: "Avaliação do trimestre" (gerar, revisar, aprovar, enviar, histórico e PDF)
+  const secoesGestao = AV_SECOES_PERFIL.map(x => x[0] === 'relatorios' ? ['avaliacoes', '⭐', 'Avaliação do trimestre', 'Gerar, revisar, aprovar e enviar · histórico e PDF oficial'] : x);
   return /*#__PURE__*/React.createElement("div", {
     className: "av-perfil"
   }, /*#__PURE__*/React.createElement(AvCabecalhoFicha, {
@@ -12513,9 +12522,9 @@ function AvPerfilColaborador({
     avaliacoes: avaliacoes,
     config: config,
     aoAvaliacao: () => ir('avaliacoes'),
-    rotuloAvaliacao: s.a ? 'Abrir avaliação do trimestre' : 'Avaliação do trimestre'
+    rotuloAvaliacao: 'Avaliação do trimestre'
   }), !secao ? /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement(AvCartoesAreas, {
-    itens: AV_SECOES_PERFIL.map(([k, icone, nome, sub]) => ({
+    itens: secoesGestao.map(([k, icone, nome, sub]) => ({
       k,
       icone,
       nome,
@@ -12554,7 +12563,7 @@ function AvPerfilColaborador({
     config: config,
     registros: registros,
     fid: f.id
-  })), secao === 'avaliacoes' && /*#__PURE__*/React.createElement(AvPerfilAvaliacoes, {
+  })), (secao === 'avaliacoes' || secao === 'relatorios') && /*#__PURE__*/React.createElement(AvPerfilAvaliacoes, {
     f: f,
     usuario: usuario,
     funcionarios: funcionarios,
@@ -12574,14 +12583,6 @@ function AvPerfilColaborador({
   }), secao === 'cursos' && /*#__PURE__*/React.createElement(DesenvolvimentoProfissional, {
     funcionario: f,
     usuario: usuario
-  }), secao === 'relatorios' && /*#__PURE__*/React.createElement(AvAreaRelatorios, {
-    f: f,
-    usuario: usuario,
-    funcionarios: funcionarios,
-    registros: registros,
-    avaliacoes: avaliacoes,
-    metas: metas,
-    config: config
   })));
 }
 // ---- ficha do próprio funcionário (só o que ele já podia ver: avaliações publicadas, metas visíveis,
@@ -12874,44 +12875,74 @@ function AvPerfilAvaliacoes({
     setGerando('');
   }
   const avAberta = aberta ? avaliacoes.find(a => a.id === aberta) : null;
-  return /*#__PURE__*/React.createElement("div", null, erro && /*#__PURE__*/React.createElement("div", {
+  const dataBr = v => v ? new Date(v).toLocaleDateString('pt-BR') : '—';
+  const h = React.createElement;
+  const aprovada = a => a && (a.status === 'aprovada' || a.status === 'feedback');
+  return h("div", null, erro && h("div", {
     className: "av-erro"
-  }, erro), /*#__PURE__*/React.createElement("div", {
+  }, erro), h("div", {
     className: "av-dica"
-  }, "A avalia\xE7\xE3o \xE9 montada pelo sistema a partir dos registros do trimestre (evid\xEAncias) e s\xF3 vale depois de revisada e aprovada."), /*#__PURE__*/React.createElement("div", {
+  }, "Um s\xF3 lugar para a avalia\xE7\xE3o: “Gerar avalia\xE7\xE3o” monta a pr\xE9via com os registros, metas e forma\xE7\xF5es do per\xEDodo; voc\xEA revisa, salva, aprova e envia. O documento \xE9 o pr\xF3prio relat\xF3rio oficial (PDF)."), h("div", {
     className: "av-tabela-wrap"
-  }, /*#__PURE__*/React.createElement("table", {
-    className: "av-tabela"
-  }, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "Per\xEDodo"), /*#__PURE__*/React.createElement("th", null, "Registros"), /*#__PURE__*/React.createElement("th", null, "Situa\xE7\xE3o"), /*#__PURE__*/React.createElement("th", null))), /*#__PURE__*/React.createElement("tbody", null, tris.map(t => {
+  }, h("table", {
+    className: "av-tabela av-tabela-trimestres"
+  }, h("thead", null, h("tr", null, h("th", null, "Per\xEDodo"), h("th", null, "Situa\xE7\xE3o"), h("th", null, "Nota final"), h("th", null, "Aprovada em"), h("th", null, "Enviada em"), h("th", null))), h("tbody", null, tris.map(t => {
     const st = avSituacao(f, t, avaliacoes, registros, config, ocorrencias);
-    return /*#__PURE__*/React.createElement("tr", {
+    const a = st.a;
+    const enviada = a && aprovada(a) && !avAguardandoEnvio(a);
+    return h("tr", {
       key: t,
       className: t === tri ? 'av-linha-destaque' : ''
-    }, /*#__PURE__*/React.createElement("td", {
+    }, h("td", {
       "data-rotulo": "Per\xEDodo"
-    }, avRotuloTri(t), t === triAtual ? ' (em andamento)' : ''), /*#__PURE__*/React.createElement("td", {
-      "data-rotulo": "Registros"
-    }, st.registros.length, st.registros.length < AV_MIN_EVIDENCIAS ? /*#__PURE__*/React.createElement("span", {
+    }, avRotuloTri(t), t === triAtual ? ' (em andamento)' : '', h("div", {
       className: "av-dica"
-    }, " \xB7 evid\xEAncias insuficientes") : ''), /*#__PURE__*/React.createElement("td", {
+    }, avPlural(st.registros.length, 'registro', 'registros'), st.registros.length < AV_MIN_EVIDENCIAS ? ' · evidências insuficientes' : '')), h("td", {
       "data-rotulo": "Situa\xE7\xE3o"
-    }, /*#__PURE__*/React.createElement("span", {
+    }, h("span", {
       className: `av-status s-${st.status}`
-    }, AV_STATUS[st.status]), st.a && /*#__PURE__*/React.createElement(AvSeloLiberacao, {
-      a: st.a
-    }), st.a && st.a.media ? ` · média ${String(st.a.media).replace('.', ',')}` : ''), /*#__PURE__*/React.createElement("td", null, st.a ? /*#__PURE__*/React.createElement("button", {
+    }, AV_STATUS[st.status]), a && h(AvSeloLiberacao, {
+      a: a
+    })), h("td", {
+      "data-rotulo": "Nota final"
+    }, a && a.media ? avTxtNota(a.media) : '—'), h("td", {
+      "data-rotulo": "Aprovada em"
+    }, aprovada(a) ? dataBr(a.aprovadaEm) : '—', aprovada(a) && a.aprovadoPorNome ? h("div", {
+      className: "av-dica"
+    }, a.aprovadoPorNome) : null), h("td", {
+      "data-rotulo": "Enviada em"
+    }, enviada ? dataBr(a.encaminhadaEm || a.aprovadaEm) : '—', enviada && a.encaminhadaPorNome ? h("div", {
+      className: "av-dica"
+    }, a.encaminhadaPorNome) : null), h("td", {
+      className: "av-acoes-linha"
+    }, a ? h("button", {
       type: "button",
       className: "btn secundario pequeno",
-      onClick: () => setAberta(st.a.id)
-    }, "Abrir") : podeAvaliar ? /*#__PURE__*/React.createElement("button", {
+      onClick: () => setAberta(a.id)
+    }, "Abrir") : podeAvaliar ? h("button", {
       type: "button",
       className: "btn pequeno",
       disabled: !!gerando,
       onClick: () => gerar(t)
-    }, gerando === t ? 'Gerando…' : t === triAtual ? 'Gerar prévia' : 'Gerar avaliação preliminar') : /*#__PURE__*/React.createElement("span", {
+    }, gerando === t ? 'Gerando…' : 'Gerar avaliação') : h("span", {
       className: "av-dica"
-    }, "\u2014")));
-  })))), avAberta && /*#__PURE__*/React.createElement(AvEditorAvaliacao, {
+    }, "—"), a && (aprovada(a) || podeAvaliar) && h("button", {
+      type: "button",
+      className: "btn secundario pequeno",
+      title: aprovada(a) ? 'Relatório oficial (o mesmo documento que o funcionário recebe)' : 'Versão preliminar — ainda não aprovada',
+      onClick: () => avGerarPdf(avPublicacao(a, f, config, (metas || []).filter(m => m.origemAvaliacaoId === a.id)), !aprovada(a))
+    }, aprovada(a) ? 'PDF' : 'PDF preliminar')));
+  })))), h("div", {
+    style: {
+      marginTop: 16
+    }
+  }, h(AvPerfilHistorico, {
+    f: f,
+    avaliacoes: avaliacoes,
+    registros: registros,
+    metas: metas,
+    config: config
+  })), avAberta && h(AvEditorAvaliacao, {
     key: avAberta.id + avAberta.status + (avAberta.versoes || []).length,
     avaliacao: avAberta,
     funcionario: f,
@@ -13040,7 +13071,7 @@ function AvPainelGeral({
     type: "button",
     className: "av-voltar",
     onClick: () => setLista(null)
-  }, "\u2039 Painel da equipe"), /*#__PURE__*/React.createElement("h3", null, lista === 'registros' ? 'Todos os registros' : lista === 'metas' ? 'Todas as metas' : lista === 'pdfs' ? 'PDFs das avaliações' : 'Avaliações da equipe por trimestre')), lista === 'registros' && /*#__PURE__*/React.createElement(React.Fragment, null, avFuncionariosAvaliaveis(usuario, funcionarios).length > 0 && /*#__PURE__*/React.createElement("div", {
+  }, "\u2039 Painel da equipe"), /*#__PURE__*/React.createElement("h3", null, lista === 'registros' ? 'Todos os registros' : lista === 'metas' ? 'Todas as metas' : lista === 'pdfs' ? 'Histórico das avaliações' : 'Avaliações da equipe por trimestre')), lista === 'registros' && /*#__PURE__*/React.createElement(React.Fragment, null, avFuncionariosAvaliaveis(usuario, funcionarios).length > 0 && /*#__PURE__*/React.createElement("div", {
     className: "av-botoes-rapidos"
   }, /*#__PURE__*/React.createElement("button", {
     type: "button",
@@ -13064,6 +13095,7 @@ function AvPainelGeral({
     metas: metas,
     aoNovaMeta: aoNovaMeta
   }), lista === 'pdfs' && /*#__PURE__*/React.createElement(AvRelatorios, {
+    aoAbrir: aoAbrir,
     usuario: usuario,
     funcionarios: funcionarios,
     avaliacoes: avaliacoes,
@@ -13167,7 +13199,7 @@ function AvPainelGeral({
     type: "button",
     className: "btn secundario",
     onClick: () => setLista('pdfs')
-  }, "\uD83D\uDCC4 PDFs das avalia\xE7\xF5es")));
+  }, "\uD83D\uDCC4 Hist\xF3rico das avalia\xE7\xF5es")));
 }
 
 // ---- entrada do módulo
@@ -14014,46 +14046,9 @@ function rlResumoMetas(metas) {
   return [['Concluída', c('Concluída')], ['Em andamento', c('Em andamento')], ['Não iniciada', c('Não iniciada')], ['Atrasada', c('Atrasada')]].filter(x => x[1]).map(([k, n]) => `${n} ${k.toLowerCase()}${n > 1 ? k === 'Em andamento' ? '' : 's' : ''}`).join(' · ');
 }
 
-// (o gerador de relatório separado foi removido: o sistema tem um único relatório oficial — gerarPdfAvaliacao)
-// ---- área "Relatórios de avaliação" da ficha: só abre o relatório oficial e mostra a evolução
-function AvAreaRelatorios({
-  f,
-  usuario,
-  funcionarios,
-  registros,
-  avaliacoes,
-  metas,
-  config
-}) {
-  // um único relatório: esta área só abre o relatório oficial (o mesmo da Avaliação do trimestre)
-  const [aba, setAba] = useState('pdfs');
-  return /*#__PURE__*/React.createElement("div", {
-    className: "rl-area"
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "av-chips-filtro rl-abas",
-    role: "tablist"
-  }, [['pdfs', '📄 Relatório oficial'], ['evolucao', '📈 Evolução']].map(([k, n]) => /*#__PURE__*/React.createElement("button", {
-    key: k,
-    type: "button",
-    role: "tab",
-    "aria-selected": aba === k,
-    className: `av-chip ${aba === k ? 'ativo' : ''}`,
-    onClick: () => setAba(k)
-  }, n))), aba === 'pdfs' && /*#__PURE__*/React.createElement(AvRelatorios, {
-    usuario: usuario,
-    funcionarios: funcionarios,
-    avaliacoes: avaliacoes,
-    config: config,
-    metas: metas,
-    fixoId: f.id
-  }), aba === 'evolucao' && /*#__PURE__*/React.createElement(AvPerfilHistorico, {
-    f: f,
-    avaliacoes: avaliacoes,
-    registros: registros,
-    metas: metas,
-    config: config
-  }));
-}
+// (gerador de relatório separado e área "Relatórios de avaliação" da gestão removidos: a avaliação do trimestre
+// é o único lugar para gerar, revisar, aprovar, enviar e consultar o histórico — e o documento é o relatório oficial)
+
 // ======================= CENTRAL DE MONITORAMENTO (Master e administradores) =======================
 // Fontes (cada número diz de onde vem):
 //  • OFICIAL — Google Cloud Monitoring (leituras/gravações/exclusões do Firestore), coletado 1×/dia pela

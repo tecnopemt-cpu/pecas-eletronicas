@@ -453,14 +453,20 @@ try {
   const cursoCertId = cursosI[0] && cursosI[0].certificado && cursosI[0].certificado.id;
   const certI = (await listar('certificadosPartes')).filter(p => p.certificadoId === cursoCertId);
   passo('formação: gestão cadastra curso com certificado (regras aceitam curso + certificado em partes)', cursosI.length === 1 && cursosI[0].funcionarioId === 'FUN' && cursosI[0].certificado && certI.length === cursosI[0].certificado.partes && certI.length >= 2, JSON.stringify(cursosI.map(c => c.nome)) + ' ' + certI.length + ' ' + w.erros.join('|'));
-  // relatório único: a área "Relatórios de avaliação" só abre o MESMO relatório oficial (sem segundo gerador)
+  // um único lugar: "Avaliação do trimestre" tem gerar/abrir, histórico (aprovação, envio) e o PDF oficial
   etapa = 'relatório oficial';
-  await w.page.locator('.av-secao-cab .av-voltar').click(); await w.page.locator('.av-area[data-secao=relatorios]').click(); await esperar(800);
-  const semGerador = await w.page.locator('.rl-config, .rl-modelo, .rl-previa').count() === 0 && await w.page.locator('.rl-abas button', { hasText: 'Gerar relatório' }).count() === 0;
-  const [dl] = await Promise.all([w.page.waitForEvent('download', { timeout: 20000 }).catch(() => null), w.page.locator('button', { hasText: 'Abrir relatório oficial' }).first().click()]);
+  await w.page.locator('.av-secao-cab .av-voltar').click(); await esperar(300);
+  const areasGestao = await w.page.locator('.av-perfil .av-area').allInnerTexts().catch(() => []);
+  await w.page.locator('.av-area[data-secao=avaliacoes]').click(); await esperar(800);
+  const cabTab = await w.page.locator('.av-tabela-trimestres thead').innerText().catch(() => '');
+  const linhaAv = w.page.locator('.av-tabela-trimestres tbody tr', { has: w.page.locator('button', { hasText: /^PDF$/ }) }).first();
+  const txtLinha = await linhaAv.innerText().catch(() => '');
+  const semGerador = await w.page.locator('.av-area[data-secao=relatorios], .rl-config, .rl-modelo, .rl-previa, .rl-abas').count() === 0 && !areasGestao.some(x => /Relatórios de avaliação/.test(x)) && areasGestao.some(x => /Avaliação do trimestre/.test(x));
+  passo('local único: a ficha da gestão tem "Avaliação do trimestre" com histórico (situação, nota, aprovada em, enviada em) e sem "Relatórios de avaliação"', semGerador && /Aprovada em/.test(cabTab) && /Enviada em/.test(cabTab) && /Walter Teste/.test(txtLinha) && (await listar('avaliacoesTrimestrais')).length === 1, JSON.stringify({ areasGestao, cabTab, txtLinha }));
+  const [dl] = await Promise.all([w.page.waitForEvent('download', { timeout: 20000 }).catch(() => null), linhaAv.locator('button', { hasText: /^PDF$/ }).click()]);
   let pdfT = '';
   if (dl) { const caminho = await dl.path().catch(() => null); if (caminho) pdfT = (await import('node:fs')).readFileSync(caminho, 'latin1'); }
-  passo('relatório único: a área Relatórios não tem segundo gerador e abre o relatório oficial', semGerador && !!dl && /^Avaliação de desempenho - Fábio/.test(dl.suggestedFilename()) && pdfT.startsWith('%PDF'), JSON.stringify({ semGerador, arquivo: dl && dl.suggestedFilename() }));
+  passo('relatório único: o histórico abre o mesmo relatório oficial (sem segundo gerador)', semGerador && !!dl && /^Avaliação de desempenho - Fábio/.test(dl.suggestedFilename()) && pdfT.startsWith('%PDF'), JSON.stringify({ semGerador, arquivo: dl && dl.suggestedFilename() }));
   passo('relatório único: reflete o conteúdo revisado e aprovado (formação editada, conclusão do avaliador) com todas as seções', ['NOTA FINAL', 'RESUMO DO DESEMPENHO', 'PONTOS POSITIVOS', 'PONTOS QUE PRECISAM MELHORAR', 'EVOLU', 'METAS E RESULTADOS', 'RELEVANTES', 'trabalho em altura', 'PLANO DE DESENVOLVIMENTO', 'COMENT', 'FEEDBACK E CONCLUS', 'Concluo que o per', 'Relat'].every(t => pdfT.includes(t)) && !/PERFIL DE ACESSO|Usu.rio cadastrado|DADOS CADASTRAIS/i.test(pdfT), ['NOTA FINAL', 'RESUMO DO DESEMPENHO', 'PONTOS POSITIVOS', 'PONTOS QUE PRECISAM MELHORAR', 'EVOLU', 'METAS E RESULTADOS', 'RELEVANTES', 'trabalho em altura', 'PLANO DE DESENVOLVIMENTO', 'COMENT', 'FEEDBACK E CONCLUS', 'Concluo que o per', 'Relat'].filter(t => !pdfT.includes(t)).join(','));
   // excluir meta: cancelar não muda nada; confirmar marca como excluída (auditoria), some da tela, avaliação continua
   etapa = 'excluir meta';
