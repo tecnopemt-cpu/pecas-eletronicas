@@ -8974,12 +8974,13 @@ async function gerarPdfAvaliacao(p, preliminar, formacao, anterior) {
   await itens(cursos, 'Nenhuma formação informada.');
   await secao('Plano de desenvolvimento');
   await itens([...(p.planoDesenvolvimento || []), ...(p.compromissos || [])]);
-  await secao('Comentários do avaliador');
-  await texto(p.comentariosAvaliador || 'Sem comentários.', 10, p.comentariosAvaliador ? 'normal' : 'italic', p.comentariosAvaliador ? TXT : FRACO);
-  await secao('Feedback e conclusão');
+  // conclusão = o texto do avaliador (antigo "comentários do avaliador"), um campo só
+  const conclusaoTxt = [p.comentariosAvaliador, p.conclusao].map(x => String(x || '').trim()).filter(Boolean).join('\n\n');
+  await secao('Conclusão da avaliação');
+  await texto(conclusaoTxt || 'Sem conclusão registrada.', 10, conclusaoTxt ? 'normal' : 'italic', conclusaoTxt ? TXT : FRACO);
+  await secao('Feedback');
   await texto(p.feedbackEm ? `Feedback realizado em ${formatarDataBr(p.feedbackEm)}.` : 'Feedback ainda não registrado.');
   if (p.compromissosFeedback) await texto(`Compromissos combinados: ${p.compromissosFeedback}`);
-  if (p.conclusao) await texto(p.conclusao);
   if (p.media) await texto(`Conclusão: nota final ${avTxtNota(p.media)} de 5 — ${AV_ESCALA[Math.min(5, Math.max(1, cheias))]}.`, 10, 'bold');
   // assinaturas
   y += 14;
@@ -9050,6 +9051,24 @@ function AvEditorAvaliacao({
     return () => {
       vivo = false;
     };
+  }, [avaliacao.id, editavel]);
+  // "Comentários do avaliador" e "Conclusão" viraram um só campo (comentariosAvaliador): se houver texto no
+  // campo de conclusão separado, junta ao final (é gravado no próximo "Salvar revisão")
+  useEffect(() => {
+    if (!editavel) return;
+    setAv(x => {
+      const cc = String((x.conteudo || {}).conclusao || '').trim();
+      if (!cc) return x;
+      const atual = String(x.comentariosAvaliador || '').trim();
+      return {
+        ...x,
+        comentariosAvaliador: atual.includes(cc) ? atual : [atual, cc].filter(Boolean).join('\n\n'),
+        conteudo: {
+          ...x.conteudo,
+          conclusao: ''
+        }
+      };
+    });
   }, [avaliacao.id, editavel]);
   const c = av.conteudo || {};
   const setMeta = (metaId, campo, valor) => setAv(x => ({
@@ -9528,34 +9547,18 @@ function AvEditorAvaliacao({
     className: "av-secao"
   }, /*#__PURE__*/React.createElement("div", {
     className: "av-secao-titulo"
-  }, "Coment\xE1rios do avaliador"), editavel ? /*#__PURE__*/React.createElement("textarea", {
-    rows: 3,
+  }, "Conclus\xE3o da avalia\xE7\xE3o"), editavel ? /*#__PURE__*/React.createElement("textarea", {
+    rows: 4,
     value: av.comentariosAvaliador || '',
+    placeholder: "Escrita pelo avaliador (o sistema n\xE3o preenche a conclus\xE3o)",
+    "aria-label": "Conclus\xE3o da avalia\xE7\xE3o",
     onChange: e => setAv(x => ({
       ...x,
       comentariosAvaliador: e.target.value
     }))
   }) : /*#__PURE__*/React.createElement("p", {
     className: "av-texto"
-  }, av.comentariosAvaliador || '-')), /*#__PURE__*/React.createElement("div", {
-    className: "av-secao"
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "av-secao-titulo"
-  }, "Conclus\xE3o da avalia\xE7\xE3o"), editavel ? /*#__PURE__*/React.createElement("textarea", {
-    rows: 3,
-    value: c.conclusao || '',
-    placeholder: "Escrita pelo avaliador (o sistema n\xE3o preenche a conclus\xE3o)",
-    "aria-label": "Conclus\xE3o da avalia\xE7\xE3o",
-    onChange: e => setAv(x => ({
-      ...x,
-      conteudo: {
-        ...x.conteudo,
-        conclusao: e.target.value
-      }
-    }))
-  }) : /*#__PURE__*/React.createElement("p", {
-    className: "av-texto"
-  }, c.conclusao || '-')), avaliacao.feedbackEm && /*#__PURE__*/React.createElement("div", {
+  }, [av.comentariosAvaliador, c.conclusao].filter(Boolean).join('\n\n') || '-')), avaliacao.feedbackEm && /*#__PURE__*/React.createElement("div", {
     className: "av-secao"
   }, /*#__PURE__*/React.createElement("div", {
     className: "av-secao-titulo"
@@ -12147,13 +12150,11 @@ function AvMinhas({
     key: i
   }, n.criterio, ": ", n.nota ? `${n.nota} — ${AV_ESCALA[n.nota]}` : 'Sem dados suficientes', n.justificativa ? ` · ${n.justificativa}` : ''))), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("strong", null, "M\xE9dia: ", p.media ? String(p.media).replace('.', ',') : '—')), p.comentariosAvaliador && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
     className: "av-secao-titulo"
-  }, "Coment\xE1rios do avaliador"), /*#__PURE__*/React.createElement("p", {
+  }, "Conclus\xE3o da avalia\xE7\xE3o"), /*#__PURE__*/React.createElement("p", {
     className: "av-texto"
-  }, p.comentariosAvaliador)), p.conclusao && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
-    className: "av-secao-titulo"
-  }, "Conclus\xE3o"), /*#__PURE__*/React.createElement("p", {
+  }, p.comentariosAvaliador)), p.conclusao && /*#__PURE__*/React.createElement("p", {
     className: "av-texto"
-  }, p.conclusao)), p.pontualidade && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
+  }, p.conclusao), p.pontualidade && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
     className: "av-secao-titulo"
   }, "Faltas e atrasos considerados"), /*#__PURE__*/React.createElement("div", null, avPlural(p.pontualidade.faltas, 'falta', 'faltas'), " \xB7 ", avPlural(p.pontualidade.atrasos, 'atraso', 'atrasos'), p.pontualidade.minutos ? ` (${avMinTxt(p.pontualidade.minutos)})` : ''), (p.pontualidade.itens || []).length > 0 && /*#__PURE__*/React.createElement("ul", {
     className: "av-lista"
@@ -12838,11 +12839,7 @@ function AvPerfilVisao({
     type: "button",
     className: "btn secundario",
     onClick: () => aoIr('avaliacoes')
-  }, s.a ? 'Abrir avaliação' : 'Avaliações trimestrais'), /*#__PURE__*/React.createElement(BotaoRelatorioGeral, {
-    funcionario: f,
-    usuario: usuario,
-    className: "btn secundario"
-  })));
+  }, 'Avaliação do trimestre')));
 }
 function AvPerfilAvaliacoes({
   f,
