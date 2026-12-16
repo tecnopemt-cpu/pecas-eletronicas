@@ -324,7 +324,7 @@ try {
   // trimestres anteriores ao início dos dados da Avaliação (24/11/2026) não aparecem: avalia o mais antigo da lista
   // formação já cadastrada: entra sozinha na avaliação prévia (sem copiar à mão)
   await gravar('cursosProfissionais/CNR35', { funcionarioId: 'FUN', nome: 'Treinamento NR-35', categoria: 'Treinamento', instituicao: 'Tecnopemt', dataConclusao: '2026-12-01', status: 'ativo', criadoEm: new Date('2026-12-01T10:00:00Z'), criadoPorId: 'WAL' });
-  etapa = 'avaliação passo 11'; await w.page.locator('.av-perfil-secao .av-tabela tbody tr').last().locator('button').click(); await w.page.waitForSelector('.av-modal-avaliacao', { timeout: 15000 }); await esperar(800);
+  etapa = 'avaliação passo 11'; await w.page.locator('.av-perfil-secao .av-tabela tbody tr').last().locator('button').click(); await w.page.waitForSelector('.av-modal-avaliacao', { timeout: 15000 }).catch(async e => { console.log('DIAG passo 11:', JSON.stringify({ erros: w.erros, tela: (await w.page.locator('.av-perfil-secao').innerText().catch(() => '')).slice(0, 600), docs: (await listar('avaliacoesTrimestrais')).map(a => a.id) })); throw e; }); await esperar(800);
   const avPrev = (await listar('avaliacoesTrimestrais'))[0] || {};
   const txtPrev = await w.page.locator('.av-modal-avaliacao').innerText().catch(() => '');
   passo('avaliação prévia: abre preenchida com registros e formações cadastradas', (avPrev.conteudo && (avPrev.conteudo.pontosPositivos || []).some(i => /Organizou a bancada e as peças/.test(i.texto)) && (avPrev.conteudo.formacoes || []).some(i => /NR-35/.test(i.texto))) && !(avPrev.conteudo.conclusao || '') && /Formações relevantes/.test(txtPrev), JSON.stringify(avPrev.conteudo && avPrev.conteudo.formacoes));
