@@ -322,8 +322,19 @@ try {
   await w.page.locator('.modal').last().locator('button', { hasText: 'Fechar' }).first().click(); await w.page.waitForTimeout(300);
   etapa = 'avaliação passo 10'; await w.page.locator('.av-secao-cab .av-voltar').click(); await w.page.locator('.av-ficha-btn-av').click(); await w.page.waitForTimeout(800);
   // trimestres anteriores ao início dos dados da Avaliação (24/11/2026) não aparecem: avalia o mais antigo da lista
-  etapa = 'avaliação passo 11'; await w.page.locator('.av-perfil-secao .av-tabela tbody tr').last().locator('button').click(); await w.page.waitForSelector('.av-modal-avaliacao', { timeout: 15000 });
+  // formação já cadastrada: entra sozinha na avaliação prévia (sem copiar à mão)
+  await gravar('cursosProfissionais/CNR35', { funcionarioId: 'FUN', nome: 'Treinamento NR-35', categoria: 'Treinamento', instituicao: 'Tecnopemt', dataConclusao: '2026-12-01', status: 'ativo', criadoEm: new Date('2026-12-01T10:00:00Z'), criadoPorId: 'WAL' });
+  etapa = 'avaliação passo 11'; await w.page.locator('.av-perfil-secao .av-tabela tbody tr').last().locator('button').click(); await w.page.waitForSelector('.av-modal-avaliacao', { timeout: 15000 }); await esperar(800);
+  const avPrev = (await listar('avaliacoesTrimestrais'))[0] || {};
+  const txtPrev = await w.page.locator('.av-modal-avaliacao').innerText().catch(() => '');
+  passo('avaliação prévia: abre preenchida com registros e formações cadastradas', /Organizou a bancada e as peças/.test(txtPrev) && /Treinamento NR-35/.test(txtPrev) && (avPrev.conteudo && (avPrev.conteudo.formacoes || []).some(i => /NR-35/.test(i.texto))) && avPrev.conteudo.conclusao === '', JSON.stringify(avPrev.conteudo && avPrev.conteudo.formacoes));
+  // tudo editável: conclusão escrita pelo avaliador e item da formação ajustado
+  await w.page.locator('.av-modal-avaliacao textarea[aria-label="Conclusão da avaliação"]').fill('Concluo que o período foi bom.');
+  const itemForm = w.page.locator('.av-modal-avaliacao .av-item textarea').filter({ hasText: 'Treinamento NR-35' }).first();
+  await itemForm.fill('Treinamento NR-35 — trabalho em altura (Tecnopemt)');
   etapa = 'avaliação passo 12'; await w.page.locator('.av-modal-avaliacao button', { hasText: 'Salvar revisão' }).click(); await esperar(1200);
+  const avRev = (await listar('avaliacoesTrimestrais'))[0] || {};
+  passo('avaliação prévia: edições salvas em revisão e preservadas', avRev.status === 'em_revisao' && avRev.conteudo.conclusao === 'Concluo que o período foi bom.' && avRev.conteudo.formacoes.some(i => /trabalho em altura/.test(i.texto)) && (await listar('avaliacoesTrimestrais')).length === 1, JSON.stringify({ st: avRev.status, c: avRev.conteudo && avRev.conteudo.conclusao }));
   etapa = 'avaliação passo 13'; await w.page.locator('.av-modal-avaliacao button', { hasText: 'Aprovar…' }).click();
   etapa = 'avaliação passo 14'; await w.page.locator('.av-modal-avaliacao .av-confirmar button', { hasText: /^Aprovar$/ }).click(); await esperar(2000);
   const avs0 = await listar('avaliacoesTrimestrais'), pubs0 = await listar('avaliacoesPublicadas');
@@ -432,7 +443,7 @@ try {
   const PDFI = Buffer.from('%PDF-1.4 teste ' + 'y'.repeat(800000));
   await fm.locator('input[type=file]').setInputFiles({ name: 'potencia.pdf', mimeType: 'application/pdf', buffer: PDFI }); await esperar(800);
   await fm.locator('button[type=submit]').click(); await esperar(3000);
-  const cursosI = await listar('cursosProfissionais');
+  const cursosI = (await listar('cursosProfissionais')).filter(c => c.nome === 'Eletrônica de Potência');
   const cursoCertId = cursosI[0] && cursosI[0].certificado && cursosI[0].certificado.id;
   const certI = (await listar('certificadosPartes')).filter(p => p.certificadoId === cursoCertId);
   passo('formação: gestão cadastra curso com certificado (regras aceitam curso + certificado em partes)', cursosI.length === 1 && cursosI[0].funcionarioId === 'FUN' && cursosI[0].certificado && certI.length === cursosI[0].certificado.partes && certI.length >= 2, JSON.stringify(cursosI.map(c => c.nome)) + ' ' + certI.length + ' ' + w.erros.join('|'));
@@ -444,7 +455,7 @@ try {
   let pdfT = '';
   if (dl) { const caminho = await dl.path().catch(() => null); if (caminho) pdfT = (await import('node:fs')).readFileSync(caminho, 'latin1'); }
   passo('relatório único: a área Relatórios não tem segundo gerador e abre o relatório oficial', semGerador && !!dl && /^Avaliação de desempenho - Fábio/.test(dl.suggestedFilename()) && pdfT.startsWith('%PDF'), JSON.stringify({ semGerador, arquivo: dl && dl.suggestedFilename() }));
-  passo('relatório único: reúne nota, resumo, pontos, evolução, metas, cursos, plano, comentários e feedback', ['NOTA FINAL', 'RESUMO DO DESEMPENHO', 'PONTOS POSITIVOS', 'PONTOS QUE PRECISAM MELHORAR', 'EVOLU', 'METAS E RESULTADOS', 'CURSOS E FORMA', 'PLANO DE DESENVOLVIMENTO', 'COMENT', 'FEEDBACK E CONCLUS', 'Eletr', 'Relat'].every(t => pdfT.includes(t)) && !/PERFIL DE ACESSO|Usu.rio cadastrado|DADOS CADASTRAIS/i.test(pdfT), ['NOTA FINAL', 'RESUMO DO DESEMPENHO', 'PONTOS POSITIVOS', 'PONTOS QUE PRECISAM MELHORAR', 'EVOLU', 'METAS E RESULTADOS', 'CURSOS E FORMA', 'PLANO DE DESENVOLVIMENTO', 'COMENT', 'FEEDBACK E CONCLUS', 'Eletr', 'Relat'].filter(t => !pdfT.includes(t)).join(','));
+  passo('relatório único: reflete o conteúdo revisado e aprovado (formação editada, conclusão do avaliador) com todas as seções', ['NOTA FINAL', 'RESUMO DO DESEMPENHO', 'PONTOS POSITIVOS', 'PONTOS QUE PRECISAM MELHORAR', 'EVOLU', 'METAS E RESULTADOS', 'RELEVANTES', 'trabalho em altura', 'PLANO DE DESENVOLVIMENTO', 'COMENT', 'FEEDBACK E CONCLUS', 'Concluo que o per', 'Relat'].every(t => pdfT.includes(t)) && !/PERFIL DE ACESSO|Usu.rio cadastrado|DADOS CADASTRAIS/i.test(pdfT), ['NOTA FINAL', 'RESUMO DO DESEMPENHO', 'PONTOS POSITIVOS', 'PONTOS QUE PRECISAM MELHORAR', 'EVOLU', 'METAS E RESULTADOS', 'RELEVANTES', 'trabalho em altura', 'PLANO DE DESENVOLVIMENTO', 'COMENT', 'FEEDBACK E CONCLUS', 'Concluo que o per', 'Relat'].filter(t => !pdfT.includes(t)).join(','));
   // excluir meta: cancelar não muda nada; confirmar marca como excluída (auditoria), some da tela, avaliação continua
   etapa = 'excluir meta';
   await w.page.locator('.av-secao-cab .av-voltar').click().catch(() => {}); await w.page.locator('.av-area[data-secao=metas]').click(); await esperar(800);

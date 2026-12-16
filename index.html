@@ -1955,6 +1955,8 @@
 .av-minha-nota{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0}
 .av-confirma-exclusao{border:1px solid var(--vermelho);border-radius:10px;padding:10px;margin-top:10px;background:var(--vermelho-bg,#fdecea);display:flex;flex-direction:column;gap:6px}
 .av-confirma-exclusao input{margin:0}
+.av-meta-resultado{display:block;width:100%;margin:4px 0 2px;font-size:13px}
+.av-meta-tirada{opacity:.55;text-decoration:line-through}
 </style>
 </head>
 <body>
@@ -8644,13 +8646,21 @@ function avGerarRascunho(fid, tri, registros, metas, config) {
       if (datas.length >= 2) recorrentes.push(avItem(`${rot} em ${cat} registrado em ${datas.length} datas diferentes (${datas.map(formatarDataBr).join(', ')}).`, rs.map(r => r.id), 'interpretacao'));
     });
   });
-  const metasAnteriores = (metas || []).filter(m => m.funcionarioId === fid && (m.criadoEmDia || '') <= fim && (!m.prazo || m.prazo <= fim || m.origemTrimestre === avTriAnterior(tri))).map(m => ({
-    metaId: m.id,
-    descricao: m.descricao,
-    status: m.status,
-    prazo: m.prazo || '',
-    visivelFuncionario: !!m.visivelFuncionario
-  }));
+  const metasAnteriores = (metas || []).filter(m => !m.excluida && m.funcionarioId === fid && (m.criadoEmDia || '') <= fim && (!m.prazo || m.prazo <= fim || m.origemTrimestre === avTriAnterior(tri))).map(m => {
+    const ac = (m.acoes || []).filter(a => String(a.texto || '').trim());
+    const prog = avProgressoMeta(m);
+    // resultado montado só com o que está cadastrado na meta (editável pelo avaliador)
+    const resultado = [prog != null ? `progresso ${prog}%` : '', ac.length ? `${ac.filter(a => a.feita).length} de ${ac.length} ações feitas` : ''].filter(Boolean).join(' · ');
+    return {
+      metaId: m.id,
+      descricao: m.descricao,
+      objetivo: m.objetivo || '',
+      status: m.status,
+      prazo: m.prazo || '',
+      resultado,
+      visivelFuncionario: !!m.visivelFuncionario
+    };
+  });
   const sugestoesMetas = Object.entries(porCategoria(neg)).map(([cat, rs]) => avItem(`Meta sugerida em ${cat}: ${AV_RECOMENDACOES[cat] || 'definir uma ação de melhoria e acompanhar.'}`, rs.map(r => r.id), 'sugestao'));
   const recomendacoes = Object.keys(porCategoria(neg)).map(cat => avItem(`${cat}: ${AV_RECOMENDACOES[cat] || 'acompanhar e orientar.'}`, porCategoria(neg)[cat].map(r => r.id), 'sugestao'));
   const notas = {};
@@ -8690,10 +8700,24 @@ function avGerarRascunho(fid, tri, registros, metas, config) {
       acompanhar: doTipo('acompanhar'),
       feedbacks: doTipo('feedback'),
       sugestoesMetas,
-      recomendacoes
+      recomendacoes,
+      // formações: preenchidas ao abrir (avFormacoesItens) — lista editável como as outras seções
+      formacoes: [],
+      conclusao: ''
     },
     notas
   };
+}
+// formações cadastradas (graduação, cursos, treinamentos, certificações) como itens da avaliação — só os dados
+// cadastrados: nome, tipo, instituição, situação e período. Nada é interpretado.
+async function avFormacoesItens(fid) {
+  try {
+    const d = await fpDadosParaPdf(fid);
+    return (d.cursos || []).slice(0, 12).map(c => avItem([c.nome, c.categoria, c.instituicao, c.dataConclusao ? 'concluído em ' + formatarDataBr(c.dataConclusao) : c.dataInicio ? 'em andamento desde ' + formatarDataBr(c.dataInicio) : 'em andamento'].filter(Boolean).join(' — '), [], 'fato'));
+  } catch (e) {
+    console.error(e);
+    return [];
+  }
 }
 function avMedia(notas, criterios) {
   let soma = 0,
@@ -8707,7 +8731,7 @@ function avMedia(notas, criterios) {
   });
   return pesos ? Math.round(soma / pesos * 100) / 100 : null;
 }
-const AV_SECOES = [['pontosPositivos', 'Principais pontos positivos'], ['melhorias', 'Principais oportunidades de melhoria'], ['evolucao', 'Evolução observada'], ['recorrentes', 'Situações recorrentes'], ['compromissos', 'Compromissos assumidos'], ['acompanhar', 'Aspectos para acompanhar'], ['feedbacks', 'Feedbacks realizados'], ['sugestoesMetas', 'Sugestões de metas para o próximo trimestre'], ['recomendacoes', 'Recomendações de desenvolvimento']];
+const AV_SECOES = [['pontosPositivos', 'Pontos positivos'], ['melhorias', 'Pontos de melhoria'], ['evolucao', 'Evolução do funcionário'], ['formacoes', 'Formações relevantes'], ['recorrentes', 'Situações recorrentes'], ['compromissos', 'Compromissos assumidos'], ['acompanhar', 'Aspectos para acompanhar'], ['feedbacks', 'Feedbacks realizados'], ['sugestoesMetas', 'Próximas metas (sugestões para o próximo trimestre)'], ['recomendacoes', 'Plano de desenvolvimento']];
 const AV_ORIGEM = {
   fato: 'Fato registrado',
   interpretacao: 'Interpretação do sistema',
@@ -8730,10 +8754,14 @@ function avPublicacao(av, funcionario, config, metasNovas) {
     evolucao: limpar(c.evolucao),
     compromissos: limpar(c.compromissos),
     planoDesenvolvimento: limpar(c.recomendacoes),
-    metasAnteriores: (c.metasAnteriores || []).filter(m => m.visivelFuncionario !== false).map(m => ({
+    proximosObjetivos: limpar(c.sugestoesMetas).map(t => t.replace(/^Meta sugerida em [^:]+:\s*/, '')),
+    formacoes: Array.isArray(c.formacoes) ? limpar(c.formacoes) : null,
+    conclusao: c.conclusao || '',
+    metasAnteriores: (c.metasAnteriores || []).filter(m => m.visivelFuncionario !== false && !m.removida).map(m => ({
       descricao: m.descricao,
       status: m.status,
-      prazo: m.prazo || ''
+      prazo: m.prazo || '',
+      resultado: m.resultado || ''
     })),
     // metas internas não vão para o funcionário
     novasMetas: (metasNovas || []).filter(m => m.visivelFuncionario).map(m => ({
@@ -8910,11 +8938,17 @@ async function gerarPdfAvaliacao(p, preliminar, formacao, anterior) {
     for (const n of notas) await texto(`${n.criterio}: ${n.nota} — ${AV_ESCALA[n.nota]}`, 9.5);
   }
   await secao('Metas e resultados');
-  if (!metasAnt.length && !(p.novasMetas || []).length) await texto('Nenhuma meta registrada.', 9.5, 'italic', FRACO);
+  if (!metasAnt.length && !(p.novasMetas || []).length && !(p.proximosObjetivos || []).length) await texto('Nenhuma meta registrada.', 9.5, 'italic', FRACO);
   for (const m of metasAnt) {
     await itens([m.descricao]);
     y -= 0.8;
-    await texto(`Prazo: ${m.prazo ? formatarDataBr(m.prazo) : 'sem prazo'} · Situação: ${m.status || '-'}`, 9, 'normal', FRACO, 4);
+    await texto(`Prazo: ${m.prazo ? formatarDataBr(m.prazo) : 'sem prazo'} · Situação: ${m.status || '-'}${m.resultado ? ' · Resultado: ' + m.resultado : ''}`, 9, 'normal', FRACO, 4);
+    y += 1;
+  }
+  for (const t of p.proximosObjetivos || []) {
+    await itens([t]);
+    y -= 0.8;
+    await texto('Próximo objetivo', 9, 'normal', FRACO, 4);
     y += 1;
   }
   for (const m of p.novasMetas || []) {
@@ -8923,9 +8957,10 @@ async function gerarPdfAvaliacao(p, preliminar, formacao, anterior) {
     await texto(`Prazo: ${m.prazo ? formatarDataBr(m.prazo) : 'sem prazo'} · Situação: nova meta (próximo período)${m.criterioConclusao ? ' · concluída quando: ' + m.criterioConclusao : ''}`, 9, 'normal', FRACO, 4);
     y += 1;
   }
-  const cursos = formacao && formacao.cursos ? formacao.cursos.slice(0, 10) : [];
-  await secao('Cursos e formações');
-  await itens(cursos.map(c => [c.nome, c.instituicao, c.dataConclusao ? 'concluído em ' + formatarDataBr(c.dataConclusao) : 'em andamento'].filter(Boolean).join(' — ')), 'Nenhum curso ou formação cadastrado.');
+  // formações: as revisadas na avaliação (avaliações antigas, sem a seção: as cadastradas)
+  const cursos = Array.isArray(p.formacoes) ? p.formacoes : (formacao && formacao.cursos ? formacao.cursos.slice(0, 10) : []).map(c => [c.nome, c.instituicao, c.dataConclusao ? 'concluído em ' + formatarDataBr(c.dataConclusao) : 'em andamento'].filter(Boolean).join(' — '));
+  await secao('Formações relevantes');
+  await itens(cursos, 'Nenhuma formação informada.');
   await secao('Plano de desenvolvimento');
   await itens([...(p.planoDesenvolvimento || []), ...(p.compromissos || [])]);
   await secao('Comentários do avaliador');
@@ -8933,6 +8968,7 @@ async function gerarPdfAvaliacao(p, preliminar, formacao, anterior) {
   await secao('Feedback e conclusão');
   await texto(p.feedbackEm ? `Feedback realizado em ${formatarDataBr(p.feedbackEm)}.` : 'Feedback ainda não registrado.');
   if (p.compromissosFeedback) await texto(`Compromissos combinados: ${p.compromissosFeedback}`);
+  if (p.conclusao) await texto(p.conclusao);
   if (p.media) await texto(`Conclusão: nota final ${avTxtNota(p.media)} de 5 — ${AV_ESCALA[Math.min(5, Math.max(1, cheias))]}.`, 10, 'bold');
   // assinaturas
   y += 14;
@@ -8989,7 +9025,32 @@ function AvEditorAvaliacao({
   useEffect(() => {
     setAv(avaliacao);
   }, [avaliacao.status, avaliacao.versoes && avaliacao.versoes.length]);
+  // avaliação aberta antes desta versão (sem a seção de formações): traz as formações cadastradas para revisar
+  useEffect(() => {
+    if (!editavel || Array.isArray((avaliacao.conteudo || {}).formacoes)) return;
+    let vivo = true;
+    avFormacoesItens(avaliacao.funcionarioId).then(itens => vivo && setAv(x => Array.isArray((x.conteudo || {}).formacoes) ? x : {
+      ...x,
+      conteudo: {
+        ...(x.conteudo || {}),
+        formacoes: itens
+      }
+    }));
+    return () => {
+      vivo = false;
+    };
+  }, [avaliacao.id, editavel]);
   const c = av.conteudo || {};
+  const setMeta = (metaId, campo, valor) => setAv(x => ({
+    ...x,
+    conteudo: {
+      ...x.conteudo,
+      metasAnteriores: (x.conteudo.metasAnteriores || []).map(m => m.metaId === metaId ? {
+        ...m,
+        [campo]: valor
+      } : m)
+    }
+  }));
   const setItem = (secao, id, texto) => setAv(x => ({
     ...x,
     conteudo: {
@@ -9058,6 +9119,8 @@ function AvEditorAvaliacao({
   async function regenerar() {
     if (!confirm('Montar de novo a partir dos registros atuais? Os textos editados nas seções serão substituídos; as notas já confirmadas e os comentários do avaliador ficam.')) return;
     const g = avGerarRascunho(avaliacao.funcionarioId, avaliacao.trimestre, registros, metas, config);
+    g.conteudo.formacoes = await avFormacoesItens(avaliacao.funcionarioId);
+    g.conteudo.conclusao = (av.conteudo || {}).conclusao || '';
     const notas = {};
     Object.keys(g.notas).forEach(k => {
       const antes = av.notas && av.notas[k];
@@ -9359,10 +9422,25 @@ function AvEditorAvaliacao({
   }, c.metasAnteriores.map(m => {
     const atual = (metas || []).find(x => x.id === m.metaId);
     return /*#__PURE__*/React.createElement("li", {
-      key: m.metaId
+      key: m.metaId,
+      className: m.removida ? 'av-meta-tirada' : ''
     }, m.descricao, " \u2014 ", /*#__PURE__*/React.createElement("strong", null, atual ? atual.status : m.status), m.prazo ? ` (prazo ${formatarDataBr(m.prazo)})` : '', m.visivelFuncionario === false ? /*#__PURE__*/React.createElement("span", {
       className: "av-dica"
-    }, " \xB7 interna (n\xE3o vai para o funcion\xE1rio)") : '');
+    }, " \xB7 interna (n\xE3o vai para o funcion\xE1rio)") : '', m.removida ? /*#__PURE__*/React.createElement("span", {
+      className: "av-dica"
+    }, " \xB7 fora desta avalia\xE7\xE3o") : '', editavel && !m.removida ? /*#__PURE__*/React.createElement("input", {
+      className: "av-meta-resultado",
+      value: m.resultado || '',
+      onChange: e => setMeta(m.metaId, 'resultado', e.target.value),
+      placeholder: "Resultado (opcional)",
+      "aria-label": `Resultado da meta ${m.descricao}`
+    }) : m.resultado ? /*#__PURE__*/React.createElement("div", {
+      className: "av-dica"
+    }, "Resultado: ", m.resultado) : null, editavel && /*#__PURE__*/React.createElement("button", {
+      type: "button",
+      className: "av-link",
+      onClick: () => setMeta(m.metaId, 'removida', !m.removida)
+    }, m.removida ? 'Incluir de novo' : 'Tirar desta avaliação'));
   }))), /*#__PURE__*/React.createElement("div", {
     className: "av-secao av-secao-oc"
   }, /*#__PURE__*/React.createElement("div", {
@@ -9448,7 +9526,25 @@ function AvEditorAvaliacao({
     }))
   }) : /*#__PURE__*/React.createElement("p", {
     className: "av-texto"
-  }, av.comentariosAvaliador || '-')), avaliacao.feedbackEm && /*#__PURE__*/React.createElement("div", {
+  }, av.comentariosAvaliador || '-')), /*#__PURE__*/React.createElement("div", {
+    className: "av-secao"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "av-secao-titulo"
+  }, "Conclus\xE3o da avalia\xE7\xE3o"), editavel ? /*#__PURE__*/React.createElement("textarea", {
+    rows: 3,
+    value: c.conclusao || '',
+    placeholder: "Escrita pelo avaliador (o sistema n\xE3o preenche a conclus\xE3o)",
+    "aria-label": "Conclus\xE3o da avalia\xE7\xE3o",
+    onChange: e => setAv(x => ({
+      ...x,
+      conteudo: {
+        ...x.conteudo,
+        conclusao: e.target.value
+      }
+    }))
+  }) : /*#__PURE__*/React.createElement("p", {
+    className: "av-texto"
+  }, c.conclusao || '-')), avaliacao.feedbackEm && /*#__PURE__*/React.createElement("div", {
     className: "av-secao"
   }, /*#__PURE__*/React.createElement("div", {
     className: "av-secao-titulo"
@@ -9616,7 +9712,10 @@ async function avGerarAvaliacao(f, tri, usuario, registros, metas, config) {
   const id = avIdAvaliacao(f.id, tri);
   const refDoc = db.collection('avaliacoesTrimestrais').doc(id);
   const existe = await refDoc.get();
+  // já existe: abre a mesma (nunca duplica)
+  if (existe.exists && avDentroDoInicio('avaliacoesTrimestrais', existe.data(), config.inicioDados)) return id;
   const g = avGerarRascunho(f.id, tri, registros, metas, config);
+  g.conteudo.formacoes = await avFormacoesItens(f.id);
   if (existe.exists) {
     const a = existe.data();
     if (avDentroDoInicio('avaliacoesTrimestrais', a, config.inicioDados)) return id;
@@ -12042,7 +12141,11 @@ function AvMinhas({
     className: "av-secao-titulo"
   }, "Coment\xE1rios do avaliador"), /*#__PURE__*/React.createElement("p", {
     className: "av-texto"
-  }, p.comentariosAvaliador)), p.pontualidade && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
+  }, p.comentariosAvaliador)), p.conclusao && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
+    className: "av-secao-titulo"
+  }, "Conclus\xE3o"), /*#__PURE__*/React.createElement("p", {
+    className: "av-texto"
+  }, p.conclusao)), p.pontualidade && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
     className: "av-secao-titulo"
   }, "Faltas e atrasos considerados"), /*#__PURE__*/React.createElement("div", null, avPlural(p.pontualidade.faltas, 'falta', 'faltas'), " \xB7 ", avPlural(p.pontualidade.atrasos, 'atraso', 'atrasos'), p.pontualidade.minutos ? ` (${avMinTxt(p.pontualidade.minutos)})` : ''), (p.pontualidade.itens || []).length > 0 && /*#__PURE__*/React.createElement("ul", {
     className: "av-lista"
