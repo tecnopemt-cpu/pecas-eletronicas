@@ -327,7 +327,7 @@ try {
   etapa = 'avaliação passo 11'; await w.page.locator('.av-perfil-secao .av-tabela tbody tr').last().locator('button').click(); await w.page.waitForSelector('.av-modal-avaliacao', { timeout: 15000 }); await esperar(800);
   const avPrev = (await listar('avaliacoesTrimestrais'))[0] || {};
   const txtPrev = await w.page.locator('.av-modal-avaliacao').innerText().catch(() => '');
-  passo('avaliação prévia: abre preenchida com registros e formações cadastradas', /Organizou a bancada e as peças/.test(txtPrev) && /Treinamento NR-35/.test(txtPrev) && (avPrev.conteudo && (avPrev.conteudo.formacoes || []).some(i => /NR-35/.test(i.texto))) && avPrev.conteudo.conclusao === '', JSON.stringify(avPrev.conteudo && avPrev.conteudo.formacoes));
+  passo('avaliação prévia: abre preenchida com registros e formações cadastradas', (avPrev.conteudo && (avPrev.conteudo.pontosPositivos || []).some(i => /Organizou a bancada e as peças/.test(i.texto)) && (avPrev.conteudo.formacoes || []).some(i => /NR-35/.test(i.texto))) && !(avPrev.conteudo.conclusao || '') && /Formações relevantes/.test(txtPrev), JSON.stringify(avPrev.conteudo && avPrev.conteudo.formacoes));
   // tudo editável: conclusão escrita pelo avaliador e item da formação ajustado
   await w.page.locator('.av-modal-avaliacao textarea[aria-label="Conclusão da avaliação"]').fill('Concluo que o período foi bom.');
   const itemForm = w.page.locator('.av-modal-avaliacao .av-item textarea').filter({ hasText: 'Treinamento NR-35' }).first();
