@@ -2896,10 +2896,10 @@ const MODULOS_SISTEMA = [{
   niveis: [['sem_acesso', 'Sem acesso'], ['padrao', 'Acesso conforme o perfil']],
   padrao: () => 'padrao',
   nota: 'Só Master e administradores (com Fluxo de Avaliação: os que estão nele). Ninguém vê a própria avaliação aqui. Funcionário comum não acessa. Garantido pelas regras do banco.'
-}, { id: 'minhaAvaliacao', nome: 'Minha avaliação', menu: 'Minha avaliação', icone: '⭐', grupo: 'Pessoas', sempre: true,
-  niveis: [['padrao', 'Sempre liberada']],
+}, { id: 'minhaAvaliacao', nome: 'Minha avaliação', menu: 'Minha avaliação', icone: '⭐', grupo: 'Pessoas',
+  niveis: [['padrao', 'Sim'], ['sem_acesso', 'Não']],
   padrao: () => 'padrao',
-  nota: 'Para todos: cada um vê só as próprias avaliações já enviadas. Não depende das outras permissões.'
+  nota: 'Acessar Minha avaliação: só os próprios dados (formação, metas visíveis e avaliações já enviadas). Independe dos outros módulos e não libera a Avaliação Gerencial. Padrão: Sim.'
 }, { id: 'monitoramento', nome: 'Central de Monitoramento', icone: '📡', grupo: 'Sistema',
   padrao: u => ehAdministrador(u) ? 'editar' : 'sem_acesso',
   nota: 'Somente visualizar: vê os painéis. Visualizar e editar: também marca erros como resolvidos e muda os limites dos alertas. Padrão: administradores.'
@@ -11831,15 +11831,6 @@ function AvConfiguracoes({
   }, /*#__PURE__*/React.createElement("div", {
     className: "av-secao-titulo"
   }, "Visibilidade e lembretes"), /*#__PURE__*/React.createElement("label", {
-    className: "av-check"
-  }, /*#__PURE__*/React.createElement("input", {
-    type: "checkbox",
-    checked: !!c.registrosVisiveisFuncionario,
-    onChange: e => setC({
-      ...c,
-      registrosVisiveisFuncionario: e.target.checked
-    })
-  }), " O funcion\xE1rio pode ver os pr\xF3prios registros di\xE1rios (por padr\xE3o s\xF3 v\xEA avalia\xE7\xF5es aprovadas e metas vis\xEDveis)"), /*#__PURE__*/React.createElement("label", {
     className: "av-inicio-dados"
   }, "Considerar os dados da Avalia\xE7\xE3o a partir de ", /*#__PURE__*/React.createElement("input", {
     type: "date",
@@ -12080,7 +12071,6 @@ function AvMinhas({
   const [publicadas, carregando, erro] = useAvConsulta('avaliacoesPublicadas', [['funcionarioId', '==', usuario.id]]);
   const [metasVis] = useAvConsulta('avaliacaoMetas', [['funcionarioId', '==', usuario.id], ['visivelFuncionario', '==', true]]);
   const metas = (metasVis || []).filter(m => !m.excluida);
-  const [registros] = useAvConsulta('avaliacaoRegistros', [['funcionarioId', '==', usuario.id], ['status', '==', 'ativo']], config.registrosVisiveisFuncionario);
   const [aberta, setAberta] = useState(null);
   const lista = publicadas.slice().sort((a, b) => b.trimestre.localeCompare(a.trimestre));
   const p = aberta ? lista.find(x => x.id === aberta) : null;
@@ -12181,15 +12171,7 @@ function AvMinhas({
   }, /*#__PURE__*/React.createElement(DesenvolvimentoProfissional, {
     funcionario: usuario,
     usuario: usuario
-  })), config.registrosVisiveisFuncionario && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
-    className: "av-secao-titulo"
-  }, "Meus registros"), registros.length === 0 ? /*#__PURE__*/React.createElement("div", {
-    className: "av-vazio"
-  }, "Nenhum registro.") : /*#__PURE__*/React.createElement("ul", {
-    className: "av-lista"
-  }, registros.slice().sort((a, b) => b.dataOcorrido.localeCompare(a.dataOcorrido)).map(r => /*#__PURE__*/React.createElement("li", {
-    key: r.id
-  }, formatarDataBr(r.dataOcorrido), " \xB7 ", r.tipoNome, " \xB7 ", r.categoria, ": ", r.descricao))))));
+  }))));
 }
 
 // ======================= NAVEGAÇÃO POR COLABORADOR =======================
@@ -12610,34 +12592,45 @@ function AbaMinhaAvaliacao({
   usuario
 }) {
   const config = useAvConfig();
-  const [publicadas] = useAvConsulta('avaliacoesPublicadas', [['funcionarioId', '==', usuario.id]]);
-  const serie = (publicadas || []).filter(p => p.media).sort((a, b) => a.trimestre.localeCompare(b.trimestre)).slice(-8);
   const h = React.createElement;
+  if (!podeVisualizar(usuario, 'minhaAvaliacao')) return h("div", {
+    className: "av-modulo"
+  }, h("div", {
+    className: "av-vazio"
+  }, "O acesso \xE0 Minha avalia\xE7\xE3o n\xE3o est\xE1 liberado para voc\xEA. Fale com o administrador."));
+  return h("div", {
+    className: "av-modulo minha-av"
+  }, h("div", {
+    className: "av-secao-cab"
+  }, h("h3", null, "⭐ Minha avalia\xE7\xE3o")), h("div", {
+    className: "av-dica",
+    style: {
+      marginBottom: 10
+    }
+  }, "Somente os seus dados: forma\xE7\xE3o, metas e as avalia\xE7\xF5es que o respons\xE1vel j\xE1 enviou. Nada aqui pode ser alterado pela avalia\xE7\xE3o."), h(AvMinhaFicha, {
+    usuario: usuario,
+    config: config
+  }));
+}
+// gráfico de evolução: só avaliações ENVIADAS (avaliacoesPublicadas) com nota final
+function AvMinhaEvolucao({
+  publicadas
+}) {
+  const h = React.createElement;
+  const serie = (publicadas || []).filter(p => p.media).sort((a, b) => a.trimestre.localeCompare(b.trimestre)).slice(-8);
   const L = 320,
     A = 120,
     pad = 24;
   const px = i => serie.length < 2 ? L / 2 : pad + i * (L - pad * 2) / (serie.length - 1);
   const py = v => A - 18 - (Number(v) - 1) / 4 * (A - 36);
+  if (!(publicadas || []).length) return null;
   return h("div", {
-    className: "av-modulo minha-av"
-  }, h("div", {
-    className: "av-secao-cab"
-  }, h("h3", null, "\u2B50 Minha avalia\xE7\xE3o")), h("div", {
-    className: "av-dica",
-    style: {
-      marginBottom: 10
-    }
-  }, "Aqui aparecem s\xF3 as suas avalia\xE7\xF5es depois que o respons\xE1vel envia. Voc\xEA pode consultar e baixar o PDF oficial; n\xE3o \xE9 poss\xEDvel alterar."), (publicadas || []).length > 0 && serie.length === 0 && h("div", {
     className: "minha-av-evolucao"
   }, h("div", {
     className: "av-secao-titulo"
-  }, "Evolu\xE7\xE3o trimestral"), h("div", {
+  }, "Evolu\xE7\xE3o trimestral"), serie.length === 0 ? h("div", {
     className: "av-dica"
-  }, "As avalia\xE7\xF5es enviadas ainda n\xE3o t\xEAm nota final para montar o gr\xE1fico.")), serie.length > 0 && h("div", {
-    className: "minha-av-evolucao"
-  }, h("div", {
-    className: "av-secao-titulo"
-  }, "Evolu\xE7\xE3o trimestral"), h("svg", {
+  }, "As avalia\xE7\xF5es enviadas ainda n\xE3o t\xEAm nota final para montar o gr\xE1fico.") : h("svg", {
     viewBox: `0 0 ${L} ${A}`,
     role: "img",
     "aria-label": "Evolu\xE7\xE3o da nota por trimestre"
@@ -12679,10 +12672,7 @@ function AbaMinhaAvaliacao({
     fontSize: 7.5,
     textAnchor: "middle",
     fill: "var(--texto-fraco)"
-  }, p.trimestre.replace('-T', ' T')))))), h(AvMinhaFicha, {
-    usuario: usuario,
-    config: config
-  }));
+  }, p.trimestre.replace('-T', ' T'))))));
 }
 function AvMinhaFicha({
   usuario,
@@ -12692,7 +12682,6 @@ function AvMinhaFicha({
   const [publicadas] = useAvConsulta('avaliacoesPublicadas', [['funcionarioId', '==', usuario.id]]);
   const [metasVis] = useAvConsulta('avaliacaoMetas', [['funcionarioId', '==', usuario.id], ['visivelFuncionario', '==', true]]);
   const metas = (metasVis || []).filter(m => !m.excluida);
-  const [registros] = useAvConsulta('avaliacaoRegistros', [['funcionarioId', '==', usuario.id], ['status', '==', 'ativo']], config.registrosVisiveisFuncionario);
   const [cursos] = useFpCursos(usuario.id);
   const ultima = publicadas.slice().sort((a, b) => b.trimestre.localeCompare(a.trimestre))[0];
   const ir = k => {
@@ -12702,10 +12691,9 @@ function AvMinhaFicha({
   const titulo = AV_SECOES_PERFIL.find(x => x[0] === secao);
   const notas = publicadas.map(p => Number(p.media)).filter(n => n > 0);
   const info = {
-    registros: config.registrosVisiveisFuncionario ? avPlural(registros.length, 'registro', 'registros') : 'acompanhados pela gestão',
     cursos: cursos.length ? avPlural(cursos.length, 'formação', 'formações') : 'nenhuma cadastrada',
     metas: metas.length ? `${metas.filter(m => ['Não iniciada', 'Em andamento'].includes(m.status)).length} em aberto` : 'nenhuma meta',
-    relatorios: avPlural(publicadas.length, 'avaliação aprovada', 'avaliações aprovadas')
+    relatorios: avPlural(publicadas.length, 'avaliação enviada', 'avaliações enviadas')
   };
   return /*#__PURE__*/React.createElement("div", {
     className: "av-perfil av-minha-ficha"
@@ -12735,11 +12723,12 @@ function AvMinhaFicha({
   }, /*#__PURE__*/React.createElement("span", null, "M\xE9dia geral"), /*#__PURE__*/React.createElement("strong", null, notas.length ? `${avNum1(notas.reduce((a, b) => a + b, 0) / notas.length)}/5` : '—')), /*#__PURE__*/React.createElement("div", {
     className: "av-ficha-dado"
   }, /*#__PURE__*/React.createElement("span", null, "\xDAltimo per\xEDodo avaliado"), /*#__PURE__*/React.createElement("strong", null, ultima ? avRotuloTri(ultima.trimestre) : '—')))), !secao ? /*#__PURE__*/React.createElement(AvCartoesAreas, {
-    itens: AV_SECOES_PERFIL.map(([k, icone, nome, sub]) => ({
+    // só três áreas: Formação, Metas e desenvolvimento, Relatórios (registros diários são internos da gestão)
+    itens: AV_SECOES_PERFIL.filter(([k]) => k !== 'registros').map(([k, icone, nome, sub]) => ({
       k,
       icone,
       nome,
-      sub: k === 'relatorios' ? 'Suas avaliações aprovadas, em tela e PDF' : sub,
+      sub: k === 'relatorios' ? 'Avaliações enviadas a você, histórico, evolução e PDF oficial' : sub,
       info: info[k]
     })),
     aoIr: ir
@@ -12751,17 +12740,7 @@ function AvMinhaFicha({
     type: "button",
     className: "av-voltar",
     onClick: () => ir(null)
-  }, "\u2039 Minha ficha"), /*#__PURE__*/React.createElement("h3", null, titulo ? `${titulo[1]} ${titulo[2]}` : '')), secao === 'registros' && (config.registrosVisiveisFuncionario ? /*#__PURE__*/React.createElement(AvLinhaDoTempo, {
-    usuario: usuario,
-    funcionarios: [usuario],
-    config: config,
-    registros: registros,
-    fid: usuario.id,
-    somenteLeitura: true,
-    comComissao: false
-  }) : /*#__PURE__*/React.createElement("div", {
-    className: "av-vazio"
-  }, "Os registros di\xE1rios s\xE3o acompanhados pela gest\xE3o. As avalia\xE7\xF5es aprovadas aparecem em Relat\xF3rios de avalia\xE7\xE3o.")), secao === 'cursos' && /*#__PURE__*/React.createElement(DesenvolvimentoProfissional, {
+  }, "\u2039 Minha ficha"), /*#__PURE__*/React.createElement("h3", null, titulo ? `${titulo[1]} ${titulo[2]}` : '')), secao === 'cursos' && /*#__PURE__*/React.createElement(DesenvolvimentoProfissional, {
     funcionario: usuario,
     usuario: usuario
   }), secao === 'metas' && /*#__PURE__*/React.createElement(AvMetasCards, {
@@ -12771,11 +12750,13 @@ function AvMinhaFicha({
     metas: metas,
     fid: usuario.id,
     somenteLeitura: true
-  }), secao === 'relatorios' && /*#__PURE__*/React.createElement(AvMinhas, {
+  }), secao === 'relatorios' && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement(AvMinhaEvolucao, {
+    publicadas: publicadas
+  }), /*#__PURE__*/React.createElement(AvMinhas, {
     usuario: usuario,
     config: config,
     soAvaliacoes: true
-  })));
+  }))));
 }
 function AvPerfilVisao({
   f,

@@ -34,6 +34,9 @@ service cloud.firestore {
       return contaValida() && (eu().get('status', '') == 'ativo' || (!('status' in eu()) && eu().get('ativo', true) != false));
     }
     function perfil() { return eu().get('perfil', 'funcionario'); }
+    // "Minha avaliação" (permissão individual na Equipe: permissoes.minhaAvaliacao). Sem configuração = liberada.
+    // Vale só para os PRÓPRIOS dados (avaliações enviadas, metas visíveis, formação); não dá acesso à gestão.
+    function minhaAv() { return perfil() == 'master' || eu().get('permissoes', {}).get('minhaAvaliacao', 'padrao') != 'sem_acesso'; }
     function master() { return ativo() && perfil() == 'master'; }
     function administrador() { return ativo() && perfil() in ['master', 'administrador']; }
     // quem pode cadastrar/editar funcionários: administradores e quem tem "Editar" em Equipe
@@ -325,8 +328,8 @@ service cloud.firestore {
     }
     match /avaliacaoRegistros/{id} {
       allow write: if restauracao();
-      allow read: if gestorLe(resource.data.funcionarioId) || backup()
-        || (ativo() && resource.data.funcionarioId == fid() && resource.data.status == 'ativo' && registrosVisiveis());
+      // registros diários são internos da gestão: o funcionário não lê nem os próprios
+      allow read: if gestorLe(resource.data.funcionarioId) || backup();
       allow create: if gestor() && alvoPermitido(request.resource.data.funcionarioId)
         && request.resource.data.registradoPorId == fid()
         && request.resource.data.status == 'ativo'
@@ -379,7 +382,7 @@ service cloud.firestore {
     // versão aprovada que o funcionário vê (só existe se a avaliação estiver aprovada)
     match /avaliacoesPublicadas/{id} {
       allow write: if restauracao();
-      allow read: if gestorLe(resource.data.funcionarioId) || backup() || (ativo() && resource.data.funcionarioId == fid());
+      allow read: if gestorLe(resource.data.funcionarioId) || backup() || (ativo() && resource.data.funcionarioId == fid() && minhaAv());
       // só depois de encaminhada (avaliações antigas, sem o campo, já eram publicadas ao aprovar)
       allow write: if gestor() && alvoPermitido(request.resource.data.funcionarioId)
         && getAfter(/databases/$(database)/documents/avaliacoesTrimestrais/$(id)).data.get('aguardandoEnvio', false) == false
@@ -390,7 +393,7 @@ service cloud.firestore {
     match /avaliacaoMetas/{id} {
       allow write: if restauracao();
       allow read: if gestorLe(resource.data.funcionarioId) || backup()
-        || (ativo() && resource.data.funcionarioId == fid() && resource.data.visivelFuncionario == true);
+        || (ativo() && resource.data.funcionarioId == fid() && resource.data.visivelFuncionario == true && minhaAv());
       allow create: if gestor() && alvoPermitido(request.resource.data.funcionarioId);
       allow update: if gestor() && alvoPermitido(resource.data.funcionarioId)
         && !mudou().hasAny(['funcionarioId', 'criadoPorId', 'criadoEm'])
@@ -434,8 +437,8 @@ service cloud.firestore {
       return p == 'master' || (p == 'administrador' && fidAlvo == fid())
         || (p == 'administrador' && (semResp() ? perfilDe(fidAlvo) != 'master' : (fidAlvo in leLista() || veTodos(p))));
     }
-    function cuidaDe(fidAlvo) { return (ativo() && fidAlvo == fid()) || gestorDe(fidAlvo); }
-    function podeVer(fidAlvo) { return backup() || (ativo() && fidAlvo == fid()) || gestorVe(fidAlvo); }
+    function cuidaDe(fidAlvo) { return (ativo() && fidAlvo == fid() && minhaAv()) || gestorDe(fidAlvo); }
+    function podeVer(fidAlvo) { return backup() || (ativo() && fidAlvo == fid() && minhaAv()) || gestorVe(fidAlvo); }
     match /cursosProfissionais/{id} {
       allow write: if restauracao();
       allow read: if podeVer(resource.data.funcionarioId);

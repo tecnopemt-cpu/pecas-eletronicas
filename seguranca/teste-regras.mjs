@@ -297,7 +297,7 @@ await caso('avaliação: administrador NÃO corrige registro sobre o Master', NA
 await caso('avaliação: funcionário lê a configuração', SIM, () => av.ana.doc('avaliacaoConfig/geral').get());
 await caso('avaliação: funcionário NÃO muda a configuração', NAO, () => av.ana.doc('avaliacaoConfig/geral').set({ registrosVisiveisFuncionario: true }));
 await caso('avaliação: administrador libera os registros ao funcionário', SIM, () => av.adm.doc('avaliacaoConfig/geral').set({ registrosVisiveisFuncionario: true }));
-await caso('avaliação: com a liberação, funcionário lê os próprios registros ativos', SIM, () => av.ana.collection('avaliacaoRegistros').where('funcionarioId', '==', 'AVF').where('status', '==', 'ativo').get());
+await caso('individual: registros diários são internos — funcionário NÃO lê nem os próprios (mesmo com a opção antiga ligada)', NAO, () => av.ana.collection('avaliacaoRegistros').where('funcionarioId', '==', 'AVF').where('status', '==', 'ativo').get());
 await caso('avaliação: com a liberação, funcionário NÃO lê registros de outro', NAO, () => av.ana.collection('avaliacaoRegistros').where('funcionarioId', '==', 'AVG').where('status', '==', 'ativo').get());
 await caso('avaliação: com a liberação, funcionário NÃO lê registros removidos', NAO, () => av.gil.doc('avaliacaoRegistros/R2').get());
 await caso('avaliação: administrador volta a ocultar os registros', SIM, () => av.adm.doc('avaliacaoConfig/geral').set({ registrosVisiveisFuncionario: false }));
@@ -364,6 +364,15 @@ await caso('fluxo: administrador autorizado (só ver) NÃO avalia', NAO, () => a
 await caso('fluxo: colaborador continua sem ver avaliações de outros', NAO, () => av.ana.collection('avaliacoesTrimestrais').where('funcionarioId', 'in', ['AVG']).get());
 await caso('avaliação: Master limpa os responsáveis (volta ao padrão)', SIM, () => como.master.doc('avaliacaoConfig/responsaveis').set({ mapa: {} }));
 await caso('avaliação: sem responsáveis, administrador lista todos de novo (menos ele)', SIM, () => av.adm.collection('avaliacaoRegistros').where('funcionarioId', '!=', 'AVA').get());
+// permissão individual "Minha avaliação" (Equipe)
+await caso('minha avaliação: Master desativa para o funcionário', SIM, () => como.master.doc('funcionarios/AVF').update({ 'permissoes.minhaAvaliacao': 'sem_acesso' }));
+await caso('minha avaliação: desativada, NÃO lê as próprias avaliações enviadas', NAO, () => av.ana.collection('avaliacoesPublicadas').where('funcionarioId', '==', 'AVF').get());
+await caso('minha avaliação: desativada, NÃO lê as próprias metas', NAO, () => av.ana.collection('avaliacaoMetas').where('funcionarioId', '==', 'AVF').where('visivelFuncionario', '==', true).get());
+await caso('minha avaliação: desativada, NÃO lê a própria formação', NAO, () => av.ana.collection('cursosProfissionais').where('funcionarioId', '==', 'AVF').get());
+await caso('minha avaliação: administrador ativa para funcionário comum', SIM, () => av.adm.doc('funcionarios/AVF').update({ 'permissoes.minhaAvaliacao': 'padrao' }));
+await caso('minha avaliação: ativada, lê as próprias avaliações enviadas', SIM, () => av.ana.collection('avaliacoesPublicadas').where('funcionarioId', '==', 'AVF').get());
+await caso('minha avaliação: ativada NÃO dá acesso à gestão', NAO, () => av.ana.collection('avaliacoesTrimestrais').where('funcionarioId', '==', 'AVF').get());
+await caso('minha avaliação: funcionário NÃO libera a própria permissão', NAO, () => av.gil.doc('funcionarios/AVG').update({ 'permissoes.minhaAvaliacao': 'padrao' }));
 // a própria avaliação: nem administrador nem Master pela gestão; só a enviada, pela "Minha avaliação"
 await caso('própria: Master gera a avaliação do administrador', SIM, () => como.master.doc('avaliacoesTrimestrais/AVA_2026-T2').set(rasc('AVA', '2026-T2')));
 await caso('própria: administrador NÃO lê a própria avaliação pela gestão', NAO, () => av.adm.doc('avaliacoesTrimestrais/AVA_2026-T2').get());
