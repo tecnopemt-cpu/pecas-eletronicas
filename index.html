@@ -1960,6 +1960,7 @@
 .minha-av-evolucao{border:1px solid var(--borda);border-radius:12px;padding:10px;margin-bottom:12px;background:var(--branco,#fff)}
 .minha-av-evolucao svg{width:100%;max-width:520px;height:auto;display:block}
 .av-btn-auto{margin-left:8px;font-weight:600;font-size:12px}
+.av-ref-por{margin-right:6px;font-size:11.5px}
 </style>
 </head>
 <body>
@@ -8699,6 +8700,7 @@ function avGerarRascunho(fid, tri, registros, metas, config) {
   });
   return {
     registrosUsados: regs.map(r => r.id),
+    registradores: avRegistradores(regs, regs.map(r => r.id)),
     evidenciasSuficientes: suficiente,
     totalRegistros: regs.length,
     conteudo: {
@@ -8770,6 +8772,19 @@ function avTextoAutomatico(av, config, pontualidade) {
     conclusao: cc.join(' ')
   };
 }
+// quem fez os registros diários usados na avaliação (todas as pessoas, com a quantidade de cada uma)
+function avRegistradores(registros, ids) {
+  const conta = {};
+  const set = new Set(ids || []);
+  (registros || []).filter(r => set.has(r.id) && r.status !== 'removido').forEach(r => {
+    const n = r.registradoPorNome || '-';
+    conta[n] = (conta[n] || 0) + 1;
+  });
+  return Object.entries(conta).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'pt-BR')).map(([nome, qtd]) => ({
+    nome,
+    qtd
+  }));
+}
 function avMedia(notas, criterios) {
   let soma = 0,
     pesos = 0;
@@ -8801,6 +8816,7 @@ function avPublicacao(av, funcionario, config, metasNovas) {
     aprovadoPorNome: av.aprovadoPorNome || '',
     avaliadorNome: av.aprovadoPorNome || av.revisadoPorNome || av.geradoPorNome || '',
     preenchidaPorNome: av.revisadoPorNome || av.geradoPorNome || '',
+    registradores: av.registradores || [],
     resumo: c.resumo || '',
     pontosPositivos: limpar(c.pontosPositivos),
     melhorias: limpar(c.melhorias),
@@ -8936,11 +8952,22 @@ async function gerarPdfAvaliacao(p, preliminar, formacao, anterior) {
   y += 11;
   desenharCampoTimbrado(doc, 'Período avaliado', avRotuloTri(p.trimestre), mx, y);
   const avaliadorNome = p.aprovadoPorNome || p.avaliadorNome || '';
-  desenharCampoTimbrado(doc, 'Avaliador', avaliadorNome || '-', mx + 110, y);
+  // avaliadores: quem aprovou/preencheu + todas as pessoas que fizeram registros sobre o funcionário no período
+  const avaliadores = [...new Set([avaliadorNome, p.preenchidaPorNome, ...(p.registradores || []).map(x => x.nome)].map(x => String(x || '').trim()).filter(x => x && x !== '-'))];
+  desenharCampoTimbrado(doc, 'Data da avaliação', !preliminar && p.aprovadaEm ? new Date(p.aprovadaEm).toLocaleDateString('pt-BR') : '-', mx + 110, y);
   y += 11;
-  desenharCampoTimbrado(doc, 'Data da avaliação', !preliminar && p.aprovadaEm ? new Date(p.aprovadaEm).toLocaleDateString('pt-BR') : '-', mx, y);
+  desenharCampoTimbrado(doc, 'Avaliador (aprovação)', avaliadorNome || '-', mx, y);
   desenharCampoTimbrado(doc, 'Preenchida por', p.preenchidaPorNome || avaliadorNome || '-', mx + 110, y);
-  y += 8;
+  y += 11;
+  desenharCampoTimbrado(doc, 'Avaliadores', doc.splitTextToSize(avaliadores.join(', ') || '-', larg)[0], mx, y);
+  y += 6;
+  if ((p.registradores || []).length) {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.5);
+    doc.setTextColor(...FRACO);
+    doc.text(doc.splitTextToSize(`Registros diários feitos por: ${p.registradores.map(x => `${x.nome} (${x.qtd})`).join(' · ')}`, larg)[0], mx, y);
+    y += 4;
+  }
   // ---- destaque: nota e resultados
   const metasAnt = p.metasAnteriores || [];
   const concl = metasAnt.filter(m => m.status === 'Concluída').length;
@@ -9165,6 +9192,7 @@ function AvEditorAvaliacao({
       }
     });
   }
+  const registradores = avRegistradores(registros, av.registrosUsados || []);
   const c = av.conteudo || {};
   const setMeta = (metaId, campo, valor) => setAv(x => ({
     ...x,
@@ -9233,6 +9261,7 @@ function AvEditorAvaliacao({
         totalRegistros: av.totalRegistros || 0,
         revisadoEm: new Date().toISOString(),
         revisadoPorNome: usuario.nome || '',
+        registradores: avRegistradores(registros, av.registrosUsados || []),
         historico: [...(avaliacao.historico || []), hist('salvou a revisão')]
       });
       setMsg('✓ Revisão salva.');
@@ -9308,6 +9337,7 @@ function AvEditorAvaliacao({
         conteudo: av.conteudo,
         notas: av.notas,
         comentariosAvaliador: av.comentariosAvaliador || '',
+        registradores: avRegistradores(registros, av.registrosUsados || []),
         media,
         status: 'aprovada',
         aprovadaEm: new Date().toISOString(),
@@ -9457,7 +9487,9 @@ function AvEditorAvaliacao({
     refs
   }) => refs && refs.length ? /*#__PURE__*/React.createElement("span", {
     className: "av-refs"
-  }, refs.map(id => {
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "av-dica av-ref-por"
+  }, "registrado por ", [...new Set(refs.map(id => (registros.find(x => x.id === id) || {}).registradoPorNome).filter(Boolean))].join(', ') || '-'), refs.map(id => {
     const r = registros.find(x => x.id === id);
     return r ? /*#__PURE__*/React.createElement("button", {
       type: "button",
@@ -9486,7 +9518,9 @@ function AvEditorAvaliacao({
     a: avaliacao
   }), /*#__PURE__*/React.createElement("span", {
     className: "av-enviada av-preenchida"
-  }, "\u270D\uFE0F Preenchida por ", avaliacao.revisadoPorNome || avaliacao.geradoPorNome || '-', avaliacao.revisadoEm ? ` (última alteração ${quandoBrasilia(avaliacao.revisadoEm)})` : avaliacao.geradoEm ? ` (gerada ${quandoBrasilia(avaliacao.geradoEm)})` : ''), avaliacao.encaminhadaEm ? /*#__PURE__*/React.createElement("span", {
+  }, "\u270D\uFE0F Preenchida por ", avaliacao.revisadoPorNome || avaliacao.geradoPorNome || '-', avaliacao.revisadoEm ? ` (última alteração ${quandoBrasilia(avaliacao.revisadoEm)})` : avaliacao.geradoEm ? ` (gerada ${quandoBrasilia(avaliacao.geradoEm)})` : ''), /*#__PURE__*/React.createElement("span", {
+    className: "av-enviada av-registradores"
+  }, "\uD83D\uDCDD Registros feitos por: ", registradores.length ? registradores.map(x => `${x.nome} (${x.qtd})`).join(', ') : 'nenhum registro no per\xEDodo'), avaliacao.encaminhadaEm ? /*#__PURE__*/React.createElement("span", {
     className: "av-enviada"
   }, "\uD83D\uDCE8 Liberada em ", quandoBrasilia(avaliacao.encaminhadaEm), avaliacao.encaminhadaPorNome ? ` por ${avaliacao.encaminhadaPorNome}` : '') : null, !podeAgir ? /*#__PURE__*/React.createElement("span", {
     className: "av-enviada"
@@ -9793,7 +9827,8 @@ function AvEditorAvaliacao({
       ...avPublicacao({
         ...av,
         aprovadoPorNome: '',
-        revisadoPorNome: usuario.nome || av.revisadoPorNome || ''
+        revisadoPorNome: usuario.nome || av.revisadoPorNome || '',
+        registradores
       }, funcionario, config, (metas || []).filter(m => m.origemAvaliacaoId === avaliacao.id)),
       pontualidade: contOc
     }, true)
@@ -9823,7 +9858,10 @@ function AvEditorAvaliacao({
   }, "Registrar feedback"), /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn",
-    onClick: () => avGerarPdf(avPublicacao(avaliacao, funcionario, config, (metas || []).filter(m => m.origemAvaliacaoId === avaliacao.id)), !(avaliacao.status === 'aprovada' || avaliacao.status === 'feedback'))
+    onClick: () => avGerarPdf(avPublicacao({
+      ...avaliacao,
+      registradores: avaliacao.registradores || registradores
+    }, funcionario, config, (metas || []).filter(m => m.origemAvaliacaoId === avaliacao.id)), !(avaliacao.status === 'aprovada' || avaliacao.status === 'feedback'))
   }, (avaliacao.status === 'aprovada' || avaliacao.status === 'feedback') ? "Gerar PDF" : "PDF preliminar"), podeAgir && avAguardandoEnvio(avaliacao) && /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn av-btn-encaminhar",
@@ -12263,7 +12301,7 @@ function AvMinhas({
     nota: p.media
   }) : null, /*#__PURE__*/React.createElement("div", {
     className: "av-dica"
-  }, `Avaliado: ${p.funcionarioNome || usuario.nome || '-'} · Avaliador: ${p.aprovadoPorNome || p.avaliadorNome || '-'}${p.preenchidaPorNome && p.preenchidaPorNome !== (p.aprovadoPorNome || p.avaliadorNome) ? ` · preenchida por ${p.preenchidaPorNome}` : ''}`, p.liberadaEm ? ` · enviada em ${quandoBrasilia(p.liberadaEm)}${p.liberadaPorNome ? ' por ' + p.liberadaPorNome : ''}` : '', p.retificadaEm ? ' · versão retificada' : '')), /*#__PURE__*/React.createElement("p", {
+  }, `Avaliado: ${p.funcionarioNome || usuario.nome || '-'} · Avaliador: ${p.aprovadoPorNome || p.avaliadorNome || '-'}${p.preenchidaPorNome && p.preenchidaPorNome !== (p.aprovadoPorNome || p.avaliadorNome) ? ` · preenchida por ${p.preenchidaPorNome}` : ''}${(p.registradores || []).length ? ` · registros feitos por ${p.registradores.map(x => x.nome).join(', ')}` : ''}`, p.liberadaEm ? ` · enviada em ${quandoBrasilia(p.liberadaEm)}${p.liberadaPorNome ? ' por ' + p.liberadaPorNome : ''}` : '', p.retificadaEm ? ' · versão retificada' : '')), /*#__PURE__*/React.createElement("p", {
     className: "av-texto"
   }, p.resumo), [['pontosPositivos', 'Pontos positivos'], ['melhorias', 'Oportunidades de melhoria'], ['evolucao', 'Evolução'], ['compromissos', 'Compromissos'], ['planoDesenvolvimento', 'Plano de desenvolvimento']].map(([k, t]) => (p[k] || []).length ? /*#__PURE__*/React.createElement("div", {
     key: k
