@@ -291,9 +291,11 @@ service cloud.firestore {
     }
     function veTodos(p) { return p == 'administrador' && fid() in get(respPath()).data.get('verTodos', []); }
     function perfilDe(fidAlvo) { return get(/databases/$(database)/documents/funcionarios/$(fidAlvo)).data.get('perfil', 'funcionario'); }
+    // Avaliação GERENCIAL: só Master e administradores (com fluxo: os administradores que estão nele).
+    // Funcionário comum nunca entra na gestão — vê só as próprias avaliações enviadas (Minha avaliação).
     function gestor() {
       let p = papel();
-      return p == 'master' || (p != '' && (semResp() ? p == 'administrador' : (respLista().size() > 0 || leLista().size() > 0 || veTodos(p))));
+      return p == 'master' || (p == 'administrador' && (semResp() || respLista().size() > 0 || leLista().size() > 0 || veTodos(p)));
     }
     // ninguém avalia a si mesmo; administrador não avalia o Master; com responsáveis, só a própria lista
     // (usado sempre junto com gestor())
@@ -301,10 +303,12 @@ service cloud.firestore {
       return fidAlvo != fid()
         && (papel() == 'master' || (perfilDe(fidAlvo) != 'master' && (semResp() || fidAlvo in respLista())));
     }
-    // leitura da gestão: os da própria lista (sem mapa: administradores leem tudo, como antes)
+    // leitura da gestão: os da própria lista (sem mapa: administradores leem tudo). NINGUÉM — nem o Master —
+    // lê a própria avaliação pela gestão: a sua, cada um vê só depois de enviada (avaliacoesPublicadas, própria).
     function gestorLe(fidAlvo) {
       let p = papel();
-      return p == 'master' || (p != '' && (semResp() ? p == 'administrador' : (fidAlvo in leLista() || veTodos(p))));
+      return fidAlvo != fid()
+        && (p == 'master' || (p == 'administrador' && (semResp() || fidAlvo in leLista() || veTodos(p))));
     }
     function registrosVisiveis() {
       return exists(/databases/$(database)/documents/avaliacaoConfig/geral)
@@ -421,13 +425,13 @@ service cloud.firestore {
     function gestorDe(fidAlvo) {
       let p = papel();
       return p == 'master' || (p == 'administrador' && fidAlvo == fid())
-        || (p != '' && (semResp() ? p == 'administrador' : fidAlvo in respLista()) && perfilDe(fidAlvo) != 'master');
+        || (p == 'administrador' && (semResp() || fidAlvo in respLista()) && perfilDe(fidAlvo) != 'master');
     }
     // leitura (cursos, certificados, resumo): também quem só acompanha pelo fluxo
     function gestorVe(fidAlvo) {
       let p = papel();
       return p == 'master' || (p == 'administrador' && fidAlvo == fid())
-        || (p != '' && (semResp() ? p == 'administrador' && perfilDe(fidAlvo) != 'master' : (fidAlvo in leLista() || veTodos(p))));
+        || (p == 'administrador' && (semResp() ? perfilDe(fidAlvo) != 'master' : (fidAlvo in leLista() || veTodos(p))));
     }
     function cuidaDe(fidAlvo) { return (ativo() && fidAlvo == fid()) || gestorDe(fidAlvo); }
     function podeVer(fidAlvo) { return backup() || (ativo() && fidAlvo == fid()) || gestorVe(fidAlvo); }

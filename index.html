@@ -1957,6 +1957,8 @@
 .av-confirma-exclusao input{margin:0}
 .av-meta-resultado{display:block;width:100%;margin:4px 0 2px;font-size:13px}
 .av-meta-tirada{opacity:.55;text-decoration:line-through}
+.minha-av-evolucao{border:1px solid var(--borda);border-radius:12px;padding:10px;margin-bottom:12px;background:var(--branco,#fff)}
+.minha-av-evolucao svg{width:100%;max-width:520px;height:auto;display:block}
 </style>
 </head>
 <body>
@@ -2890,10 +2892,14 @@ const MODULOS_SISTEMA = [{
 }, { id: 'comissoes', nome: 'Comissão', icone: '💰', grupo: 'Pessoas', legado: true
 }, { id: 'funcionarios', nome: 'Equipe', icone: '👤', grupo: 'Pessoas', legado: true
 }, { id: 'beneficios', nome: 'Benefícios (VR e VT)', menu: 'Benefícios', icone: '🎫', grupo: 'Pessoas'
-}, { id: 'avaliacoes', nome: 'Avaliação de Desempenho', menu: 'Avaliação', icone: '📝', grupo: 'Pessoas',
+}, { id: 'avaliacoes', nome: 'Avaliação Gerencial', menu: 'Avaliação Gerencial', icone: '📝', grupo: 'Pessoas',
   niveis: [['sem_acesso', 'Sem acesso'], ['padrao', 'Acesso conforme o perfil']],
   padrao: () => 'padrao',
-  nota: 'Conforme o perfil: o funcionário vê só as próprias avaliações depois que o responsável encaminha; quem avalia quem é definido em Avaliação → Configurações → Responsáveis (sem isso, administradores avaliam todos). Garantido pelas regras do banco.'
+  nota: 'Só Master e administradores (com Fluxo de Avaliação: os que estão nele). Ninguém vê a própria avaliação aqui. Funcionário comum não acessa. Garantido pelas regras do banco.'
+}, { id: 'minhaAvaliacao', nome: 'Minha avaliação', menu: 'Minha avaliação', icone: '⭐', grupo: 'Pessoas', sempre: true,
+  niveis: [['padrao', 'Sempre liberada']],
+  padrao: () => 'padrao',
+  nota: 'Para todos: cada um vê só as próprias avaliações já enviadas. Não depende das outras permissões.'
 }, { id: 'monitoramento', nome: 'Central de Monitoramento', icone: '📡', grupo: 'Sistema',
   padrao: u => ehAdministrador(u) ? 'editar' : 'sem_acesso',
   nota: 'Somente visualizar: vê os painéis. Visualizar e editar: também marca erros como resolvidos e muda os limites dos alertas. Padrão: administradores.'
@@ -2908,6 +2914,7 @@ const NOME_MODULO = Object.fromEntries(MODULOS_SISTEMA.map(m => [m.id, m.nome]))
 const NOME_NIVEL = { sem_acesso: 'sem acesso', visualizar: 'somente visualizar', editar: 'visualizar e editar', padrao: 'conforme o perfil' };
 function nivelAcesso(usuario, modulo) {
   if (!usuario) return 'sem_acesso';
+  if (MODULO_POR_ID[modulo] && MODULO_POR_ID[modulo].sempre) return 'padrao';
   if (usuario.perfil === 'master') return 'editar';
   const def = MODULO_POR_ID[modulo];
   const salvo = usuario.permissoes && usuario.permissoes[modulo];
@@ -6749,13 +6756,16 @@ function avVeTodos(usuario) {
 }
 function avEhGestor(usuario) {
   if (ehMaster(usuario)) return true;
-  if (!avResponsaveisAtual) return ehAdministrador(usuario);
+  // área gerencial: só Master e administradores (funcionário comum usa só a "Minha avaliação")
+  if (!ehAdministrador(usuario)) return false;
+  if (!avResponsaveisAtual) return true;
   return avListaResponsavel(usuario).length > 0 || avListaLeitura(usuario).length > 0 || avVeTodos(usuario);
 }
 // avaliar (registrar, gerar, aprovar, liberar): só quem está ligado ao colaborador no fluxo (ou o Master)
 function avPodeAvaliar(usuario, alvo) {
   if (!usuario || !alvo || alvo.id === usuario.id) return false;
   if (ehMaster(usuario)) return true;
+  if (!ehAdministrador(usuario)) return false;
   if (alvo.perfil === 'master') return false;
   if (!avResponsaveisAtual) return ehAdministrador(usuario);
   return avListaResponsavel(usuario).includes(alvo.id);
@@ -6764,12 +6774,13 @@ function avPodeAvaliar(usuario, alvo) {
 function avPodeVer(usuario, alvo) {
   if (!usuario || !alvo || alvo.id === usuario.id) return false;
   if (avPodeAvaliar(usuario, alvo)) return true;
-  if (!avResponsaveisAtual) return false;
+  if (!avResponsaveisAtual || !ehAdministrador(usuario)) return false;
   return avVeTodos(usuario) || avListaLeitura(usuario).includes(alvo.id);
 }
 // filtro das consultas da gestão: quem não vê todos só consulta os colaboradores que pode ver
 function avFiltroEscopo(usuario) {
-  if (ehMaster(usuario) || !avResponsaveisAtual || avVeTodos(usuario)) return [];
+  // a gestão nunca consulta a própria avaliação (nem o Master): as regras do banco exigem o filtro
+  if (ehMaster(usuario) || !avResponsaveisAtual || avVeTodos(usuario)) return [['funcionarioId', '!=', usuario.id]];
   const ids = avListaLeitura(usuario).slice(0, 30);
   return [['funcionarioId', 'in', ids.length ? ids : ['-']]];
 }
@@ -9268,8 +9279,8 @@ function AvEditorAvaliacao({
         funcionarioId: avaliacao.funcionarioId,
         tipo: 'avaliacao',
         titulo: avaliacao.encaminhadaEm ? 'Sua avaliação foi atualizada' : 'Sua avaliação de desempenho está disponível',
-        texto: `A avaliação do ${avRotuloTri(avaliacao.trimestre)} foi liberada por ${usuario.nome || 'seu responsável'}. Abra em Avaliação → Minha ficha.`,
-        abrirAba: 'avaliacoes',
+        texto: `A avaliação do ${avRotuloTri(avaliacao.trimestre)} foi enviada por ${usuario.nome || 'seu responsável'}. Abra em Minha avaliação.`,
+        abrirAba: 'minhaAvaliacao',
         lida: false,
         criadoEm: firebase.firestore.FieldValue.serverTimestamp()
       });
@@ -12286,7 +12297,7 @@ function AvBarraModulo({
     })
   }, "\u2039 Equipe"), /*#__PURE__*/React.createElement("div", {
     className: "av-atalhos"
-  }, atalho('painel', '📊', 'Painel da equipe'), atalho('minhas', '👤', 'Minha ficha'), mostrarConfig && atalho('config', '⚙️', 'Configurações')));
+  }, atalho('painel', '📊', 'Painel da equipe'), mostrarConfig && atalho('config', '⚙️', 'Configurações')));
 }
 
 // ---- 1. tela principal: cartões da equipe
@@ -12593,6 +12604,80 @@ function AvPerfilColaborador({
 }
 // ---- ficha do próprio funcionário (só o que ele já podia ver: avaliações publicadas, metas visíveis,
 // a própria formação e os registros apenas se a configuração liberar)
+// ---- Aba "Minha avaliação" (todos, inclusive administradores e Master): só as próprias avaliações ENVIADAS
+// (avaliacoesPublicadas do próprio usuário — as regras do banco não deixam ler outras), evolução e PDF oficial.
+function AbaMinhaAvaliacao({
+  usuario
+}) {
+  const config = useAvConfig();
+  const [publicadas] = useAvConsulta('avaliacoesPublicadas', [['funcionarioId', '==', usuario.id]]);
+  const serie = (publicadas || []).filter(p => p.media).sort((a, b) => a.trimestre.localeCompare(b.trimestre)).slice(-8);
+  const h = React.createElement;
+  const L = 320,
+    A = 120,
+    pad = 24;
+  const px = i => serie.length < 2 ? L / 2 : pad + i * (L - pad * 2) / (serie.length - 1);
+  const py = v => A - 18 - (Number(v) - 1) / 4 * (A - 36);
+  return h("div", {
+    className: "av-modulo minha-av"
+  }, h("div", {
+    className: "av-secao-cab"
+  }, h("h3", null, "\u2B50 Minha avalia\xE7\xE3o")), h("div", {
+    className: "av-dica",
+    style: {
+      marginBottom: 10
+    }
+  }, "Aqui aparecem s\xF3 as suas avalia\xE7\xF5es depois que o respons\xE1vel envia. Voc\xEA pode consultar e baixar o PDF oficial; n\xE3o \xE9 poss\xEDvel alterar."), serie.length > 0 && h("div", {
+    className: "minha-av-evolucao"
+  }, h("div", {
+    className: "av-secao-titulo"
+  }, "Evolu\xE7\xE3o trimestral"), h("svg", {
+    viewBox: `0 0 ${L} ${A}`,
+    role: "img",
+    "aria-label": "Evolu\xE7\xE3o da nota por trimestre"
+  }, [1, 2, 3, 4, 5].map(v => h("g", {
+    key: v
+  }, h("line", {
+    x1: pad,
+    x2: L - pad,
+    y1: py(v),
+    y2: py(v),
+    stroke: "var(--borda)",
+    strokeWidth: 0.6
+  }), h("text", {
+    x: 6,
+    y: py(v) + 3,
+    fontSize: 8,
+    fill: "var(--texto-fraco)"
+  }, v))), serie.length > 1 && h("polyline", {
+    points: serie.map((p, i) => `${px(i)},${py(p.media)}`).join(' '),
+    fill: "none",
+    stroke: "#e97307",
+    strokeWidth: 2
+  }), serie.map((p, i) => h("g", {
+    key: p.trimestre
+  }, h("circle", {
+    cx: px(i),
+    cy: py(p.media),
+    r: 3.5,
+    fill: "#e97307"
+  }), h("text", {
+    x: px(i),
+    y: py(p.media) - 7,
+    fontSize: 8.5,
+    textAnchor: "middle",
+    fill: "var(--texto)"
+  }, avTxtNota(p.media)), h("text", {
+    x: px(i),
+    y: A - 4,
+    fontSize: 7.5,
+    textAnchor: "middle",
+    fill: "var(--texto-fraco)"
+  }, p.trimestre.replace('-T', ' T')))))), h(AvMinhaFicha, {
+    usuario: usuario,
+    config: config
+  }));
+}
 function AvMinhaFicha({
   usuario,
   config
@@ -13119,10 +13204,9 @@ function AbaAvaliacoes({
   const [novaMeta, setNovaMeta] = useState(null);
   if (!gestor) return /*#__PURE__*/React.createElement("div", {
     className: "av-modulo"
-  }, /*#__PURE__*/React.createElement(AvMinhaFicha, {
-    usuario: usuario,
-    config: config
-  }));
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "av-vazio"
+  }, "A Avalia\xE7\xE3o Gerencial \xE9 s\xF3 para administradores autorizados. A sua avalia\xE7\xE3o fica em \u201CMinha avalia\xE7\xE3o\u201D."));
   const lista = funcionarios || [];
   const ir = t => {
     setTela({
@@ -20402,8 +20486,8 @@ function App() {
   useAvResponsaveisGlobal(usuario);
   abrirNotificacaoRef.current = n => {
     setMenuNotificacoesAberto(false);
-    if (usuario && n && n.abrirAba === 'avaliacoes') {
-      setAba('avaliacoes');
+    if (usuario && n && (n.abrirAba === 'avaliacoes' || n.abrirAba === 'minhaAvaliacao')) {
+      setAba(n.abrirAba === 'avaliacoes' && !avEhGestor(usuario) ? 'minhaAvaliacao' : n.abrirAba);
       setSidebarMobileAberta(false);
       return;
     }
@@ -20758,7 +20842,7 @@ function App() {
     setTelaAtual: setTelaAtual
   });
   // menu montado do cadastro central de módulos (MODULOS_SISTEMA): aparece o que a pessoa pode ver
-  const abas = MODULOS_SISTEMA.filter(m => podeVisualizar(usuario, m.id)).map(m => ({
+  const abas = MODULOS_SISTEMA.filter(m => podeVisualizar(usuario, m.id) && (m.id !== 'avaliacoes' || avEhGestor(usuario))).map(m => ({
     id: m.id,
     nome: m.menu || m.nome,
     icone: m.icone
@@ -21005,6 +21089,8 @@ function App() {
   }, "Você não tem permissão para acessar este módulo. Fale com um administrador.")) : /*#__PURE__*/React.createElement(React.Fragment, null, aba === 'avisos' && /*#__PURE__*/React.createElement(AbaAvisos, {
     usuario: usuario,
     funcionarios: funcionarios
+  }), aba === 'minhaAvaliacao' && /*#__PURE__*/React.createElement(AbaMinhaAvaliacao, {
+    usuario: usuario
   }), aba === 'avaliacoes' && /*#__PURE__*/React.createElement(AbaAvaliacoes, {
     usuario: usuario,
     funcionarios: funcionarios
@@ -35276,7 +35362,7 @@ function AbaPermissoesFuncionario({
   const h = React.createElement;
   const marcarTodos = (grupo, nivel) => setPermissoes(prev => {
     const n = { ...prev };
-    MODULOS_SISTEMA.filter(x => x.grupo === grupo).forEach(x => {
+    MODULOS_SISTEMA.filter(x => x.grupo === grupo && !x.sempre).forEach(x => {
       const ns = niveisDoModulo(x.id).map(v => v[0]);
       n[x.id] = ns.includes(nivel) ? nivel : nivel === 'sem_acesso' ? 'sem_acesso' : ns[ns.length - 1];
     });
@@ -35300,7 +35386,7 @@ function AbaPermissoesFuncionario({
   return /*#__PURE__*/h("div", { className: "perm-matriz" },
     h("p", { className: "perm-intro" }, "Todos os módulos do sistema. Módulos novos aparecem aqui sozinhos e começam sem acesso. O Administrador Master sempre tem acesso completo."),
     GRUPOS_MODULOS.map(g => {
-      const mods = MODULOS_SISTEMA.filter(x => x.grupo === g);
+      const mods = MODULOS_SISTEMA.filter(x => x.grupo === g && !x.sempre);
       if (!mods.length) return null;
       return h("section", { key: g, className: "perm-grupo" },
         h("div", { className: "perm-grupo-cab" }, h("h4", null, g), podeEditarPermissoes && h("div", { className: "perm-grupo-atalhos" },

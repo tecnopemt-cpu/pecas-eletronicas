@@ -354,6 +354,11 @@ try {
   passo('avaliação: gestão usa o módulo sem erro de permissão', w.erros.length === 0, w.erros.join(' | '));
   fabio.erros.length = 0;
   etapa = 'avaliação passo 19'; await fabio.page.locator('.sidebar-item', { hasText: 'Avaliação' }).first().click(); await fabio.page.waitForTimeout(2500);
+  const menuFabio = await fabio.page.locator('.sidebar-item').allInnerTexts().catch(() => []);
+  const menuWal = await w.page.locator('.sidebar-item').allInnerTexts().catch(() => []);
+  const minhaAv = await fabio.page.locator('.minha-av').innerText().catch(() => '');
+  passo('separação: funcionário NÃO tem a Avaliação Gerencial; tem "Minha avaliação" com a avaliação enviada e a evolução', !menuFabio.some(t => /Gerencial/.test(t)) && menuFabio.some(t => /Minha avaliação/.test(t)) && /Evolução trimestral/.test(minhaAv) && await fabio.page.locator('.minha-av svg circle').count() >= 1, JSON.stringify(menuFabio));
+  passo('separação: Master tem as duas abas (gerencial e individual)', menuWal.some(t => /Avaliação Gerencial/.test(t)) && menuWal.some(t => /Minha avaliação/.test(t)), JSON.stringify(menuWal));
   const tCab = await fabio.page.locator('.av-ficha-cab').innerText().catch(() => '');
   await fabio.page.locator('.av-area[data-secao=metas]').click().catch(() => {}); await fabio.page.waitForTimeout(1200);
   const tMetas = await fabio.page.locator('.av-modulo').innerText().catch(() => '');

@@ -280,7 +280,11 @@ await caso('avaliação: ninguém registra sobre si mesmo', NAO, () => av.adm.do
 await caso('avaliação: funcionário NÃO cria registro', NAO, () => av.ana.doc('avaliacaoRegistros/N5').set(novoReg('AVG', 'AVF')));
 await caso('avaliação: funcionário NÃO lê registros (padrão)', NAO, () => av.ana.doc('avaliacaoRegistros/R1').get());
 await caso('avaliação: funcionário NÃO lista registros', NAO, () => av.ana.collection('avaliacaoRegistros').get());
-await caso('avaliação: administrador lista os registros (gestão)', SIM, () => av.adm.collection('avaliacaoRegistros').get());
+await caso('avaliação: administrador lista os registros dos outros (gestão)', SIM, () => av.adm.collection('avaliacaoRegistros').where('funcionarioId', '!=', 'AVA').get());
+await caso('gerencial: administrador NÃO lista a coleção incluindo os registros sobre ele', NAO, () => av.adm.collection('avaliacaoRegistros').get());
+await caso('gerencial: administrador NÃO lê registros sobre ele mesmo', NAO, () => av.adm.collection('avaliacaoRegistros').where('funcionarioId', '==', 'AVA').get());
+await caso('gerencial: Master NÃO lê registros sobre ele mesmo', NAO, () => como.master.collection('avaliacaoRegistros').where('funcionarioId', '==', 'WAL').get());
+await caso('gerencial: Master lista os registros dos outros', SIM, () => como.master.collection('avaliacaoRegistros').where('funcionarioId', '!=', 'WAL').get());
 await caso('avaliação: correção com histórico', SIM, () => av.adm.doc('avaliacaoRegistros/R1').update(corr()));
 await caso('avaliação: correção SEM histórico é recusada', NAO, () => av.adm.doc('avaliacaoRegistros/R1').update({ descricao: 'Sem rastro' }));
 await caso('avaliação: correção NÃO apaga o histórico anterior', NAO, () => av.adm.doc('avaliacaoRegistros/R1').update({ descricao: 'x', historicoAlteracoes: [{ acao: 'correcao' }] }));
@@ -339,26 +343,41 @@ await caso('liberação: liberar uma NÃO libera as outras (só lê a liberada)'
 // responsáveis: quem avalia quem
 await caso('avaliação: administrador NÃO altera a lista de responsáveis', NAO, () => av.adm.doc('avaliacaoConfig/responsaveis').set({ mapa: { AVA: ['AVF', 'AVG'] } }));
 await caso('avaliação: Master define os responsáveis', SIM, () => como.master.doc('avaliacaoConfig/responsaveis').set({ mapa: { AVA: ['AVF'], AVG: ['AVF'] } }));
-await caso('avaliação: responsável (funcionário) lê os registros da sua lista', SIM, () => av.gil.collection('avaliacaoRegistros').where('funcionarioId', 'in', ['AVF']).get());
-await caso('avaliação: responsável (funcionário) registra sobre quem está na lista', SIM, () => av.gil.doc('avaliacaoRegistros/RS1').set(novoReg('AVF', 'AVG')));
+await caso('gerencial: funcionário comum, mesmo no fluxo, NÃO acessa a gestão', NAO, () => av.gil.collection('avaliacaoRegistros').where('funcionarioId', 'in', ['AVF']).get());
+await caso('gerencial: funcionário comum, mesmo no fluxo, NÃO registra', NAO, () => av.gil.doc('avaliacaoRegistros/RS1').set(novoReg('AVF', 'AVG')));
 await caso('avaliação: responsável NÃO lê avaliações fora da lista', NAO, () => av.gil.collection('avaliacoesTrimestrais').where('funcionarioId', 'in', ['AVA']).get());
 await caso('avaliação: com responsáveis, administrador NÃO lista todos', NAO, () => av.adm.collection('avaliacaoRegistros').get());
 await caso('avaliação: com responsáveis, administrador lê só a lista dele', SIM, () => av.adm.collection('avaliacoesTrimestrais').where('funcionarioId', 'in', ['AVF']).get());
 await caso('avaliação: com responsáveis, administrador NÃO registra fora da lista', NAO, () => av.adm.doc('avaliacaoRegistros/RS2').set(novoReg('AVG', 'AVA')));
 await caso('avaliação: com responsáveis, quem não está na lista NÃO lê', NAO, () => av.ana.collection('avaliacaoRegistros').where('funcionarioId', 'in', ['AVG']).get());
-await caso('avaliação: com responsáveis, o Master continua vendo todos', SIM, () => como.master.collection('avaliacaoRegistros').get());
+await caso('avaliação: com responsáveis, o Master continua vendo todos (menos ele mesmo)', SIM, () => como.master.collection('avaliacaoRegistros').where('funcionarioId', '!=', 'WAL').get());
 // fluxo com leitura (acompanhar sem avaliar) e administrador que vê tudo
 await caso('fluxo: Master grava linhas com permissões derivadas', SIM, () => como.master.doc('avaliacaoConfig/responsaveis').set({ ativo: true, linhas: [], mapa: { AVG: ['AVF'] }, leitura: { AVG: ['AVF'], AVA: ['AVF'] }, verTodos: [] }));
 await caso('fluxo: quem só acompanha lê as avaliações liberadas para ele', SIM, () => av.adm.collection('avaliacoesTrimestrais').where('funcionarioId', 'in', ['AVF']).get());
 await caso('fluxo: quem só acompanha NÃO registra/avalia', NAO, () => av.adm.doc('avaliacaoRegistros/RS3').set(novoReg('AVF', 'AVA')));
 await caso('fluxo: quem só acompanha NÃO libera avaliação', NAO, () => av.adm.doc('avaliacoesPublicadas/AVF_2026-T1').set({ funcionarioId: 'AVF', trimestre: '2026-T1' }));
 await caso('fluxo: sem permissão NÃO lê avaliações de outro responsável', NAO, () => av.adm.collection('avaliacoesTrimestrais').where('funcionarioId', 'in', ['AVG']).get());
-await caso('fluxo: responsável libera a avaliação do seu colaborador', SIM, () => { const b = av.gil.batch(); b.update(av.gil.doc('avaliacoesTrimestrais/AVF_2026-T1'), { aguardandoEnvio: false, encaminhadaEm: 'x', encaminhadaPorId: 'AVG', encaminhadaPorNome: 'Gil', historico: [{ texto: 'concluiu' }, { texto: 'liberou' }] }); b.set(av.gil.doc('avaliacoesPublicadas/AVF_2026-T1'), { funcionarioId: 'AVF', trimestre: '2026-T1' }); return b.commit(); });
-await caso('fluxo: administrador autorizado vê todas', SIM, async () => { await como.master.doc('avaliacaoConfig/responsaveis').set({ ativo: true, linhas: [], mapa: { AVG: ['AVF'] }, leitura: { AVG: ['AVF'] }, verTodos: ['AVA'] }); return av.adm.collection('avaliacaoRegistros').get(); });
+await caso('fluxo: funcionário comum no fluxo NÃO libera', NAO, () => { const b = av.gil.batch(); b.update(av.gil.doc('avaliacoesTrimestrais/AVF_2026-T1'), { aguardandoEnvio: false, encaminhadaEm: 'x', encaminhadaPorId: 'AVG', encaminhadaPorNome: 'Gil', historico: [{ texto: 'concluiu' }, { texto: 'liberou' }] }); b.set(av.gil.doc('avaliacoesPublicadas/AVF_2026-T1'), { funcionarioId: 'AVF', trimestre: '2026-T1' }); return b.commit(); });
+await caso('fluxo: o Master libera (envio explícito)', SIM, () => { const b = como.master.batch(); b.update(como.master.doc('avaliacoesTrimestrais/AVF_2026-T1'), { aguardandoEnvio: false, encaminhadaEm: 'x', encaminhadaPorId: 'WAL', encaminhadaPorNome: 'Walter', historico: [{ texto: 'concluiu' }, { texto: 'liberou' }] }); b.set(como.master.doc('avaliacoesPublicadas/AVF_2026-T1'), { funcionarioId: 'AVF', trimestre: '2026-T1' }); return b.commit(); });
+await caso('fluxo: administrador autorizado vê todas', SIM, async () => { await como.master.doc('avaliacaoConfig/responsaveis').set({ ativo: true, linhas: [], mapa: { AVG: ['AVF'] }, leitura: { AVG: ['AVF'] }, verTodos: ['AVA'] }); return av.adm.collection('avaliacaoRegistros').where('funcionarioId', '!=', 'AVA').get(); });
 await caso('fluxo: administrador autorizado (só ver) NÃO avalia', NAO, () => av.adm.doc('avaliacaoRegistros/RS4').set(novoReg('AVF', 'AVA')));
 await caso('fluxo: colaborador continua sem ver avaliações de outros', NAO, () => av.ana.collection('avaliacoesTrimestrais').where('funcionarioId', 'in', ['AVG']).get());
 await caso('avaliação: Master limpa os responsáveis (volta ao padrão)', SIM, () => como.master.doc('avaliacaoConfig/responsaveis').set({ mapa: {} }));
-await caso('avaliação: sem responsáveis, administrador lista todos de novo', SIM, () => av.adm.collection('avaliacaoRegistros').get());
+await caso('avaliação: sem responsáveis, administrador lista todos de novo (menos ele)', SIM, () => av.adm.collection('avaliacaoRegistros').where('funcionarioId', '!=', 'AVA').get());
+// a própria avaliação: nem administrador nem Master pela gestão; só a enviada, pela "Minha avaliação"
+await caso('própria: Master gera a avaliação do administrador', SIM, () => como.master.doc('avaliacoesTrimestrais/AVA_2026-T2').set(rasc('AVA', '2026-T2')));
+await caso('própria: administrador NÃO lê a própria avaliação pela gestão', NAO, () => av.adm.doc('avaliacoesTrimestrais/AVA_2026-T2').get());
+await caso('própria: administrador NÃO edita/aprova a própria avaliação', NAO, () => av.adm.doc('avaliacoesTrimestrais/AVA_2026-T2').update({ status: 'aprovada', aguardandoEnvio: true, historico: [{ texto: 'x' }] }));
+await caso('própria: Master conclui (travada) a do administrador', SIM, () => como.master.doc('avaliacoesTrimestrais/AVA_2026-T2').update({ status: 'aprovada', aguardandoEnvio: true, historico: [{ texto: 'concluiu' }] }));
+await caso('própria: administrador NÃO publica a própria avaliação', NAO, () => av.adm.doc('avaliacoesPublicadas/AVA_2026-T2').set({ funcionarioId: 'AVA', trimestre: '2026-T2' }));
+await caso('própria: antes do envio, administrador NÃO vê na Minha avaliação', SIM, async () => { const q = await av.adm.collection('avaliacoesPublicadas').where('funcionarioId', '==', 'AVA').get(); if (q.size) throw new Error('apareceu antes do envio'); return q; });
+await caso('própria: Master envia a do administrador', SIM, () => { const b = como.master.batch(); b.update(como.master.doc('avaliacoesTrimestrais/AVA_2026-T2'), { aguardandoEnvio: false, encaminhadaEm: 'x', encaminhadaPorId: 'WAL', encaminhadaPorNome: 'Walter', historico: [{ texto: 'concluiu' }, { texto: 'enviou' }] }); b.set(como.master.doc('avaliacoesPublicadas/AVA_2026-T2'), { funcionarioId: 'AVA', trimestre: '2026-T2' }); return b.commit(); });
+await caso('própria: depois do envio, administrador vê a sua na Minha avaliação', SIM, async () => { const q = await av.adm.collection('avaliacoesPublicadas').where('funcionarioId', '==', 'AVA').get(); if (q.size !== 1) throw new Error('não apareceu'); return q; });
+await caso('própria: mesmo enviada, administrador NÃO lê a trimestral pela gestão', NAO, () => av.adm.doc('avaliacoesTrimestrais/AVA_2026-T2').get());
+await caso('própria: Master NÃO lê a própria avaliação', NAO, () => como.master.collection('avaliacoesTrimestrais').where('funcionarioId', '==', 'WAL').get());
+await caso('própria: Master NÃO aprova/publica a própria avaliação', NAO, () => como.master.doc('avaliacoesPublicadas/WAL_2026-T2').set({ funcionarioId: 'WAL', trimestre: '2026-T2' }));
+await caso('individual: funcionário NÃO lê avaliação enviada de colega', NAO, () => av.ana.collection('avaliacoesPublicadas').where('funcionarioId', '==', 'AVA').get());
+await caso('individual: funcionário NÃO lê avaliação de colega por link direto', NAO, () => av.ana.doc('avaliacoesPublicadas/AVA_2026-T2').get());
 // backup e restauração
 await caso('avaliação: backup lê os registros', SIM, () => como.backup.collection('avaliacaoRegistros').get());
 await caso('avaliação: backup lê as avaliações', SIM, () => como.backup.collection('avaliacoesTrimestrais').get());
