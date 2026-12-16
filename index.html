@@ -1959,6 +1959,7 @@
 .av-meta-tirada{opacity:.55;text-decoration:line-through}
 .minha-av-evolucao{border:1px solid var(--borda);border-radius:12px;padding:10px;margin-bottom:12px;background:var(--branco,#fff)}
 .minha-av-evolucao svg{width:100%;max-width:520px;height:auto;display:block}
+.av-btn-auto{margin-left:8px;font-weight:600;font-size:12px}
 </style>
 </head>
 <body>
@@ -8730,6 +8731,45 @@ async function avFormacoesItens(fid) {
     return [];
   }
 }
+// ---- Resumo e conclusão montados pelo SISTEMA (sem IA): só juntam o que está na própria avaliação (itens, metas,
+// formações, notas, faltas/atrasos), com frases fixas. Nada é interpretado nem inventado; tudo continua editável.
+function avTextoAutomatico(av, config, pontualidade) {
+  const c = av.conteudo || {};
+  const textos = k => (c[k] || []).map(i => String(i && i.texto || '').trim()).filter(Boolean);
+  const curto = (t, n = 90) => {
+    const x = String(t).replace(/\s+/g, ' ').replace(/[.;]+$/, '');
+    return x.length > n ? x.slice(0, n - 1).trim() + '…' : x;
+  };
+  const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+  const pos = textos('pontosPositivos'),
+    mel = textos('melhorias'),
+    evo = textos('evolucao'),
+    form = textos('formacoes'),
+    plano = [...textos('recomendacoes'), ...textos('sugestoesMetas').map(t => t.replace(/^Meta sugerida em [^:]+:\s*/, ''))];
+  const metas = (c.metasAnteriores || []).filter(m => !m.removida);
+  const concl = metas.filter(m => m.status === 'Concluída').length;
+  const partes = [];
+  partes.push(`${avRotuloTri(av.trimestre)}: ${plural(av.totalRegistros || 0, 'registro diário considerado', 'registros diários considerados')}`);
+  partes.push(pos.length ? `${plural(pos.length, 'ponto positivo', 'pontos positivos')}, como: ${curto(pos[0])}` : 'nenhum ponto positivo registrado');
+  partes.push(mel.length ? `${plural(mel.length, 'ponto de melhoria', 'pontos de melhoria')}, como: ${curto(mel[0])}` : 'nenhum ponto de melhoria registrado');
+  if (evo.length) partes.push(`evolução observada: ${curto(evo[0])}`);
+  if (metas.length) partes.push(`metas: ${concl} de ${metas.length} concluída${metas.length > 1 ? 's' : ''}`);
+  if (form.length) partes.push(`formações: ${form.slice(0, 2).map(t => curto(t, 60)).join('; ')}${form.length > 2 ? ` e mais ${form.length - 2}` : ''}`);
+  if (pontualidade) partes.push(`${plural(pontualidade.faltas || 0, 'falta', 'faltas')} e ${plural(pontualidade.atrasos || 0, 'atraso', 'atrasos')} no período`);
+  let resumo = partes.join('. ') + '.';
+  if ((av.totalRegistros || 0) < AV_MIN_EVIDENCIAS) resumo += ' Há poucos registros no período: a avaliação tem base limitada (isso não indica desempenho bom nem ruim).';
+  const media = avMedia(av.notas, config.criterios);
+  const cc = [];
+  cc.push(media ? `Nota final ${avTxtNota(media)} de 5 — ${AV_ESCALA[Math.min(5, Math.max(1, Math.round(media)))]}.` : 'Nota final ainda não definida: confirme as notas dos critérios.');
+  if (pos.length) cc.push(`Destaques: ${pos.slice(0, 2).map(t => curto(t, 70)).join('; ')}.`);
+  if (mel.length) cc.push(`A desenvolver: ${mel.slice(0, 2).map(t => curto(t, 70)).join('; ')}.`);
+  if (metas.length) cc.push(`Metas do período: ${concl} de ${metas.length} concluída${metas.length > 1 ? 's' : ''}.`);
+  if (plano.length) cc.push(`Próximos passos: ${plano.slice(0, 2).map(t => curto(t, 70)).join('; ')}.`);
+  return {
+    resumo,
+    conclusao: cc.join(' ')
+  };
+}
 function avMedia(notas, criterios) {
   let soma = 0,
     pesos = 0;
@@ -9070,6 +9110,52 @@ function AvEditorAvaliacao({
       };
     });
   }, [avaliacao.id, editavel]);
+  // resumo e conclusão automáticos acompanham as alterações enquanto o texto não for editado à mão
+  const autoAgora = editavel ? avTextoAutomatico({
+    ...av,
+    trimestre: avaliacao.trimestre
+  }, config, contOc) : null;
+  useEffect(() => {
+    if (!autoAgora) return;
+    setAv(x => {
+      const cx = x.conteudo || {};
+      const segueResumo = cx.resumoAuto != null && cx.resumo === cx.resumoAuto && cx.resumo !== autoAgora.resumo;
+      const segueConcl = cx.conclusaoAuto != null && x.comentariosAvaliador === cx.conclusaoAuto && x.comentariosAvaliador !== autoAgora.conclusao;
+      if (!segueResumo && !segueConcl) return x;
+      return {
+        ...x,
+        comentariosAvaliador: segueConcl ? autoAgora.conclusao : x.comentariosAvaliador,
+        conteudo: {
+          ...cx,
+          ...(segueResumo ? {
+            resumo: autoAgora.resumo,
+            resumoAuto: autoAgora.resumo
+          } : {}),
+          ...(segueConcl ? {
+            conclusaoAuto: autoAgora.conclusao
+          } : {})
+        }
+      };
+    });
+  }, [autoAgora && autoAgora.resumo, autoAgora && autoAgora.conclusao]);
+  function atualizarTexto(qual) {
+    if (!autoAgora) return;
+    setAv(x => qual === 'resumo' ? {
+      ...x,
+      conteudo: {
+        ...x.conteudo,
+        resumo: autoAgora.resumo,
+        resumoAuto: autoAgora.resumo
+      }
+    } : {
+      ...x,
+      comentariosAvaliador: autoAgora.conclusao,
+      conteudo: {
+        ...x.conteudo,
+        conclusaoAuto: autoAgora.conclusao
+      }
+    });
+  }
   const c = av.conteudo || {};
   const setMeta = (metaId, campo, valor) => setAv(x => ({
     ...x,
@@ -9150,7 +9236,7 @@ function AvEditorAvaliacao({
     if (!confirm('Montar de novo a partir dos registros atuais? Os textos editados nas seções serão substituídos; as notas já confirmadas e os comentários do avaliador ficam.')) return;
     const g = avGerarRascunho(avaliacao.funcionarioId, avaliacao.trimestre, registros, metas, config);
     g.conteudo.formacoes = await avFormacoesItens(avaliacao.funcionarioId);
-    g.conteudo.conclusao = (av.conteudo || {}).conclusao || '';
+    g.conteudo.conclusao = '';
     const notas = {};
     Object.keys(g.notas).forEach(k => {
       const antes = av.notas && av.notas[k];
@@ -9160,11 +9246,26 @@ function AvEditorAvaliacao({
         justificativa: antes ? antes.justificativa : ''
       };
     });
-    setAv(x => ({
-      ...x,
-      ...g,
-      notas
-    }));
+    setAv(x => {
+      const nx = {
+        ...x,
+        ...g,
+        trimestre: avaliacao.trimestre,
+        notas
+      };
+      const auto = avTextoAutomatico(nx, config, contOc);
+      const conclusaoSegue = !String(x.comentariosAvaliador || '').trim() || x.comentariosAvaliador === (x.conteudo || {}).conclusaoAuto;
+      return {
+        ...nx,
+        comentariosAvaliador: conclusaoSegue ? auto.conclusao : x.comentariosAvaliador,
+        conteudo: {
+          ...nx.conteudo,
+          resumo: auto.resumo,
+          resumoAuto: auto.resumo,
+          conclusaoAuto: auto.conclusao
+        }
+      };
+    });
     setMsg('Montado de novo a partir dos registros. Clique em "Salvar revisão" para gravar.');
   }
   const pendentesNota = config.criterios.filter(cr => {
@@ -9390,7 +9491,12 @@ function AvEditorAvaliacao({
     className: `av-origem o-${k}`
   }, n)), " \xB7 \uD83D\uDCCE = registro que fundamenta (clique para ver)"), /*#__PURE__*/React.createElement("div", {
     className: "av-secao-titulo"
-  }, "Resumo geral"), editavel ? /*#__PURE__*/React.createElement("textarea", {
+  }, "Resumo do desempenho", editavel && /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "av-link av-btn-auto",
+    title: "Refaz o texto com a avalia\xE7\xE3o como est\xE1 agora (sem IA). Enquanto voc\xEA n\xE3o editar o texto, ele se atualiza sozinho.",
+    onClick: () => atualizarTexto('resumo')
+  }, "\u21BB Atualizar com a avalia\xE7\xE3o")), editavel ? /*#__PURE__*/React.createElement("textarea", {
     rows: 4,
     value: c.resumo || '',
     onChange: e => setAv(x => ({
@@ -9547,7 +9653,12 @@ function AvEditorAvaliacao({
     className: "av-secao"
   }, /*#__PURE__*/React.createElement("div", {
     className: "av-secao-titulo"
-  }, "Conclus\xE3o da avalia\xE7\xE3o"), editavel ? /*#__PURE__*/React.createElement("textarea", {
+  }, "Conclus\xE3o da avalia\xE7\xE3o", editavel && /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "av-link av-btn-auto",
+    title: "Refaz o texto com a avalia\xE7\xE3o como est\xE1 agora (sem IA). Enquanto voc\xEA n\xE3o editar o texto, ele se atualiza sozinho.",
+    onClick: () => atualizarTexto('conclusao')
+  }, "\u21BB Atualizar com a avalia\xE7\xE3o")), editavel ? /*#__PURE__*/React.createElement("textarea", {
     rows: 4,
     value: av.comentariosAvaliador || '',
     placeholder: "Escrita pelo avaliador (o sistema n\xE3o preenche a conclus\xE3o)",
@@ -9730,6 +9841,13 @@ async function avGerarAvaliacao(f, tri, usuario, registros, metas, config) {
   if (existe.exists && avDentroDoInicio('avaliacoesTrimestrais', existe.data(), config.inicioDados)) return id;
   const g = avGerarRascunho(f.id, tri, registros, metas, config);
   g.conteudo.formacoes = await avFormacoesItens(f.id);
+  const auto = avTextoAutomatico({
+    ...g,
+    trimestre: tri
+  }, config, null);
+  g.conteudo.resumo = auto.resumo;
+  g.conteudo.resumoAuto = auto.resumo;
+  g.conteudo.conclusaoAuto = auto.conclusao;
   if (existe.exists) {
     const a = existe.data();
     if (avDentroDoInicio('avaliacoesTrimestrais', a, config.inicioDados)) return id;
@@ -9765,7 +9883,7 @@ async function avGerarAvaliacao(f, tri, usuario, registros, metas, config) {
     await refDoc.update({
       ...g,
       status: 'rascunho',
-      comentariosAvaliador: '',
+      comentariosAvaliador: auto.conclusao,
       reiniciadoEm: agora,
       reiniciadoPorNome: usuario.nome || '-',
       aprovadoPorNome: '',
@@ -9793,7 +9911,7 @@ async function avGerarAvaliacao(f, tri, usuario, registros, metas, config) {
     geradoEm: new Date().toISOString(),
     geradoPorNome: usuario.nome || '-',
     ...g,
-    comentariosAvaliador: '',
+    comentariosAvaliador: auto.conclusao,
     historico: [{
       em: new Date().toISOString(),
       porNome: usuario.nome || '-',
