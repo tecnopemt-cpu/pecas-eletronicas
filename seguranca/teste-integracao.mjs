@@ -351,12 +351,13 @@ try {
   await mm.locator('select').first().selectOption('FUN'); await mm.locator('textarea').first().fill('Conferir as peças antes de separar');
   // categoria obrigatória: sem ela não salva
   await mm.locator('button', { hasText: 'Salvar meta' }).click(); await esperar(600);
-  const semCat = /Escolha a categoria/.test(await mm.locator('.av-erro').innerText().catch(() => '')) && (await listar('avaliacaoMetas')).length === 0;
+  const semCat = /Escolha pelo menos uma categoria/.test(await mm.locator('.av-erro').innerText().catch(() => '')) && (await listar('avaliacaoMetas')).length === 0;
   await mm.locator('.mt-categorias button', { hasText: 'Conhecimento técnico' }).click();
+  await mm.locator('.mt-categorias button', { hasText: 'Processos e rotinas' }).click();
   etapa = 'avaliação passo 18'; await mm.locator('button', { hasText: 'Salvar meta' }).click(); await esperar(1500);
   const metasCat = await listar('avaliacaoMetas');
   const cartaoCat = await w.page.locator('.av-meta-card', { hasText: 'Conferir as peças antes de separar' }).innerText().catch(() => '');
-  passo('avaliação: meta criada com categoria obrigatória (sem categoria não salva; cartão mostra ícone e nome)', semCat && metasCat.length === 1 && metasCat[0].categoria === 'tecnica' && /Conhecimento técnico/.test(cartaoCat) && /💡/.test(cartaoCat), JSON.stringify({ semCat, cat: metasCat[0] && metasCat[0].categoria, cartaoCat: cartaoCat.slice(0, 120) }));
+  passo('avaliação: meta criada com categorias (obrigatória, mais de uma; cartão mostra ícone e nomes)', semCat && metasCat.length === 1 && JSON.stringify(metasCat[0].categorias) === '["tecnica","processos"]' && /Conhecimento técnico/.test(cartaoCat) && /Processos e rotinas/.test(cartaoCat) && /💡/.test(cartaoCat), JSON.stringify({ semCat, cat: metasCat[0] && metasCat[0].categorias, cartaoCat: cartaoCat.slice(0, 120) }));
   passo('avaliação: gestão usa o módulo sem erro de permissão', w.erros.length === 0, w.erros.join(' | '));
   fabio.erros.length = 0;
   etapa = 'avaliação passo 19'; await fabio.page.locator('.sidebar-item', { hasText: 'Avaliação' }).first().click(); await fabio.page.waitForTimeout(2500);

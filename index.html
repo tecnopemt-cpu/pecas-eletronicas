@@ -2012,7 +2012,7 @@
 .mt-cat{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--borda);background:var(--branco,#fff);border-radius:20px;padding:4px 12px 4px 4px;font-size:13px;cursor:pointer;min-height:36px;color:var(--texto)}
 .mt-cat.on{font-weight:700;box-shadow:0 0 0 2px rgba(0,0,0,.04)}
 .mt-cat-ic{width:28px;height:28px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:15px}
-.av-meta-cat-linha{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.av-meta-cat-linha{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;margin-bottom:6px}
 .av-meta-cat-ic{width:38px;height:38px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:20px;flex:0 0 38px}
 .av-cat{display:inline-flex;align-items:center;gap:4px;border-radius:12px;padding:2px 10px;font-size:11.5px;font-weight:700}
 </style>
@@ -6767,6 +6767,8 @@ const AV_CATEGORIAS_META = [{
   fundo: '#f1f3f4'
 }];
 const avCategoriaMeta = k => AV_CATEGORIAS_META.find(c => c.k === k) || null;
+// uma meta pode ter mais de uma categoria (categorias[]); metas da 1ª versão têm só "categoria"
+const avCategoriasDaMeta = m => (m && Array.isArray(m.categorias) && m.categorias.length ? m.categorias : m && m.categoria ? [m.categoria] : []).map(avCategoriaMeta).filter(Boolean);
 function AvSeloCategoria({
   m,
   so
@@ -11112,7 +11114,8 @@ function AvModalMeta({
     titulo: '',
     acoes: [],
     progresso: null,
-    ...meta
+    ...meta,
+    categorias: avCategoriasDaMeta(meta).map(c => c.k)
   } : {
     funcionarioId: '',
     titulo: '',
@@ -11121,7 +11124,7 @@ function AvModalMeta({
     criterioConclusao: '',
     prazo: '',
     responsavelNome: usuario.nome || '',
-    categoria: '',
+    categorias: [],
     status: 'Não iniciada',
     visivelFuncionario: true,
     acoes: [],
@@ -11206,8 +11209,8 @@ function AvModalMeta({
       return;
     }
     // obrigatória no cadastro (metas antigas sem categoria continuam salvando)
-    if (!f.categoria && (nova || meta && meta.categoria)) {
-      setErro('Escolha a categoria da meta.');
+    if (!(f.categorias || []).length && (nova || avCategoriasDaMeta(meta).length)) {
+      setErro('Escolha pelo menos uma categoria da meta.');
       return;
     }
     if (f.status === 'Cancelada' && (!meta || meta.status !== 'Cancelada') && !justificativa.trim()) {
@@ -11227,7 +11230,8 @@ function AvModalMeta({
         criterioConclusao: f.criterioConclusao || '',
         prazo: f.prazo || '',
         responsavelNome: f.responsavelNome || '',
-        categoria: f.categoria || '',
+        categorias: f.categorias || [],
+        categoria: (f.categorias || [])[0] || '',
         status: f.status,
         visivelFuncionario: !!f.visivelFuncionario,
         evidencias: f.evidencias || [],
@@ -11249,7 +11253,9 @@ function AvModalMeta({
       } else {
         const mudou = [];
         if (meta.status !== f.status) mudou.push(`status: ${meta.status} → ${f.status}`);
-        if ((meta.categoria || '') !== (dados.categoria || '')) mudou.push(`categoria: ${(avCategoriaMeta(meta.categoria) || {}).nome || '—'} → ${(avCategoriaMeta(dados.categoria) || {}).nome || '—'}`);
+        const catAntes = avCategoriasDaMeta(meta).map(c => c.nome).join(', '),
+          catDepois = avCategoriasDaMeta(dados).map(c => c.nome).join(', ');
+        if (catAntes !== catDepois) mudou.push(`categorias: ${catAntes || '—'} → ${catDepois || '—'}`);
         ['titulo', 'descricao', 'objetivo', 'criterioConclusao', 'prazo', 'responsavelNome'].forEach(k => {
           if (String(meta[k] || '') !== String(dados[k] || '')) mudou.push(k === 'prazo' ? `prazo: ${meta.prazo ? formatarDataBr(meta.prazo) : '-'} → ${dados.prazo ? formatarDataBr(dados.prazo) : '-'}` : `alterou ${k === 'criterioConclusao' ? 'critério de conclusão' : k === 'responsavelNome' ? 'responsável' : k === 'titulo' ? 'título' : k}`);
         });
@@ -11361,25 +11367,24 @@ function AvModalMeta({
     "aria-label": "T\xEDtulo da meta"
   }))), rot('\uD83C\uDFF7\uFE0F', 'Categoria da meta', h("span", {
     className: "mt-obrig"
-  }, " *")), h("div", {
+  }, " * (pode marcar mais de uma)")), h("div", {
     className: "mt-categorias",
-    role: "radiogroup",
+    role: "group",
     "aria-label": "Categoria da meta"
   }, AV_CATEGORIAS_META.map(c => {
-    const on = f.categoria === c.k;
+    const on = (f.categorias || []).includes(c.k);
     return h("button", {
       key: c.k,
       type: "button",
-      role: "radio",
-      "aria-checked": on,
+      "aria-pressed": on,
       className: `mt-cat ${on ? 'on' : ''}`,
       style: on ? {
         borderColor: c.cor,
         background: c.fundo,
         color: c.cor
       } : undefined,
-      onClick: () => set('categoria', c.k)
-    }, h("span", {
+      onClick: () => set('categorias', on ? (f.categorias || []).filter(x => x !== c.k) : [...(f.categorias || []), c.k])
+    }, on ? '✓ ' : '', h("span", {
       className: "mt-cat-ic",
       style: {
         background: c.fundo
@@ -11739,17 +11744,22 @@ function AvMetasCards({
       "aria-expanded": somenteLeitura ? exp : undefined
     }, /*#__PURE__*/React.createElement("span", {
       className: "av-meta-cat-linha"
-    }, avCategoriaMeta(m.categoria) ? /*#__PURE__*/React.createElement("span", {
+    }, avCategoriasDaMeta(m).length ? /*#__PURE__*/React.createElement("span", {
       className: "av-meta-cat-ic",
       style: {
-        background: avCategoriaMeta(m.categoria).fundo,
-        color: avCategoriaMeta(m.categoria).cor
+        background: avCategoriasDaMeta(m)[0].fundo,
+        color: avCategoriasDaMeta(m)[0].cor
       },
-      title: avCategoriaMeta(m.categoria).nome,
+      title: avCategoriasDaMeta(m)[0].nome,
       "aria-hidden": "true"
-    }, avCategoriaMeta(m.categoria).ic) : null, /*#__PURE__*/React.createElement(AvSeloCategoria, {
-      m: m
-    }), !m.categoria && !somenteLeitura ? /*#__PURE__*/React.createElement("span", {
+    }, avCategoriasDaMeta(m)[0].ic) : null, avCategoriasDaMeta(m).map(c => /*#__PURE__*/React.createElement("span", {
+      key: c.k,
+      className: "av-cat",
+      style: {
+        color: c.cor,
+        background: c.fundo
+      }
+    }, avCategoriasDaMeta(m).length > 1 ? c.ic + ' ' : '', c.nome)), !avCategoriasDaMeta(m).length && !somenteLeitura ? /*#__PURE__*/React.createElement("span", {
       className: "av-cat",
       style: {
         color: 'var(--texto-fraco)',
