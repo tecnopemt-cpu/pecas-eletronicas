@@ -473,6 +473,14 @@ try {
   await w.page.locator('.av-secao-cab .av-voltar').click().catch(() => {}); await w.page.locator('.av-area[data-secao=metas]').click(); await esperar(800);
   await w.page.locator('.av-meta-card', { hasText: 'Conferir as peças antes de separar' }).locator('.av-meta-btn').click(); await esperar(500);
   const modalMeta = w.page.locator('.modal', { hasText: 'Excluir meta' });
+  // visual novo da meta (cores Tecnopemt) + comentário com imagem anexada
+  const visualMeta = await modalMeta.locator('.mt-cab').count() === 1 && /Adicionar ação/.test(await modalMeta.locator('.mt-acoes-cab').innerText().catch(() => '')) && await modalMeta.locator('.mt-situacao').count() === 1;
+  await modalMeta.locator('input[aria-label="Comentário"]').fill('Foto do quadro de peças');
+  await modalMeta.locator('.mt-comentar input[type=file]').setInputFiles({ name: 'quadro.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64') }); await esperar(800);
+  await modalMeta.locator('.mt-comentar button', { hasText: 'Comentar' }).click(); await esperar(1500);
+  const metaCom = (await listar('avaliacaoMetas')).find(m => /Conferir as peças/.test(m.descricao || ''));
+  const ultCom = (metaCom && metaCom.comentarios || []).slice(-1)[0] || {};
+  passo('meta: visual novo (cabeçalho, situação, ações) e comentário com imagem anexada', visualMeta && ultCom.texto === 'Foto do quadro de peças' && !!(ultCom.anexo && /^data:image/.test(ultCom.anexo.imagem)), JSON.stringify({ visualMeta, temAnexo: !!ultCom.anexo }));
   await modalMeta.locator('button', { hasText: 'Excluir meta' }).click();
   await modalMeta.locator('.av-confirma-exclusao button', { hasText: 'Cancelar' }).click(); await esperar(600);
   const metaAntes = (await listar('avaliacaoMetas')).find(m => /Conferir as peças/.test(m.descricao || ''));

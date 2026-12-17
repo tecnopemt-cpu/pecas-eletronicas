@@ -1961,6 +1961,52 @@
 .minha-av-evolucao svg{width:100%;max-width:520px;height:auto;display:block}
 .av-btn-auto{margin-left:8px;font-weight:600;font-size:12px}
 .av-ref-por{margin-right:6px;font-size:11.5px}
+.mt-modal{padding:0!important;overflow:hidden auto;max-width:760px}
+.mt-cab{display:flex;align-items:center;gap:12px;padding:16px 20px;background:linear-gradient(120deg,#3a2a22 0%,#5a3a26 55%,var(--laranja) 100%);color:#fff;position:sticky;top:0;z-index:2}
+.mt-cab h3{margin:0;color:#fff;font-size:22px}
+.mt-cab-sub{font-size:13px;opacity:.9}
+.mt-cab-ic{font-size:30px;line-height:1}
+.mt-fechar{margin-left:auto;background:none;border:none;color:#fff;font-size:28px;line-height:1;cursor:pointer;padding:4px 8px;min-height:40px}
+.mt-corpo{padding:16px 20px 18px}
+.mt-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px 18px}
+@media(max-width:640px){.mt-grid{grid-template-columns:1fr}.mt-cab h3{font-size:19px}}
+.mt-rotulo{display:flex;align-items:center;gap:6px;font-weight:700;color:var(--texto);margin:12px 0 5px}
+.mt-ic{font-size:15px;width:20px;text-align:center;display:inline-block}
+.mt-situacao{display:flex;align-items:center;gap:8px;border:1px solid var(--borda);border-radius:8px;padding:0 0 0 12px;background:var(--fundo)}
+.mt-situacao select{border:none;background:transparent;margin:0;flex:1;font-weight:600}
+.mt-ponto{width:12px;height:12px;border-radius:50%;flex:0 0 12px;background:#9aa0a6}
+.mt-s-nao-iniciada{background:#eef7f0;border-color:#b9dcc4}.mt-s-nao-iniciada .mt-ponto{background:var(--verde)}
+.mt-s-andamento{background:var(--laranja-bg);border-color:var(--laranja)}.mt-s-andamento .mt-ponto{background:var(--laranja)}
+.mt-s-concluida{background:#e6f4ea;border-color:#8cc9a0}.mt-s-concluida .mt-ponto{background:#1e7a3c}
+.mt-s-parcial .mt-ponto{background:#d4a017}.mt-s-nao-concluida .mt-ponto,.mt-s-atrasada .mt-ponto{background:var(--vermelho)}
+.mt-s-atrasada{background:#fdecea;border-color:#f1b0aa}
+.mt-progresso{display:flex;align-items:center;gap:12px;min-height:42px}
+.mt-progresso input[type=range]{flex:1;margin:0}
+.mt-progresso b{font-size:18px;min-width:44px;text-align:right}
+.mt-barra{flex:1;height:12px;border-radius:8px;background:var(--borda);overflow:hidden;display:block}
+.mt-barra span{display:block;height:100%;background:var(--laranja);border-radius:8px;transition:width .3s}
+.mt-acoes{margin-top:16px;border:1px solid var(--borda);border-radius:10px;overflow:hidden}
+.mt-acoes-cab{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px;background:var(--fundo);font-weight:700;border-bottom:1px solid var(--borda)}
+.mt-link{background:none;border:none;color:var(--laranja);font-weight:700;cursor:pointer;padding:6px 4px;min-height:36px}
+.mt-acoes-lista{list-style:none;margin:0;padding:4px 12px}
+.mt-acoes-lista li{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid var(--borda)}
+.mt-acoes-lista li:last-child{border-bottom:none}
+.mt-acoes-lista label{display:flex;align-items:center;gap:10px;margin:0;font-weight:400;flex:1;cursor:pointer}
+.mt-acoes-lista input[type=checkbox]{width:20px;height:20px;accent-color:var(--laranja);margin:0;flex:0 0 20px}
+.mt-acoes-lista .feita{text-decoration:line-through;color:var(--texto-fraco)}
+.mt-acoes-nova{display:flex;gap:8px;padding:8px 12px 12px}
+.mt-acoes-nova input{flex:1;margin:0}
+.mt-detalhes{margin-top:14px}
+.mt-detalhes>summary{display:flex;align-items:center;gap:6px;cursor:pointer;font-weight:700;padding:10px 12px;background:var(--fundo);border-radius:8px;list-style:none}
+.mt-detalhes>summary::-webkit-details-marker{display:none}
+.mt-detalhes>summary::before{content:'\25B8';margin-right:4px;transition:transform .2s}
+.mt-detalhes[open]>summary::before{transform:rotate(90deg)}
+.mt-comentar{display:flex;gap:8px;align-items:center}
+.mt-comentar input{flex:1;margin:0}
+.mt-clipe{border:1px solid var(--borda);background:var(--fundo);border-radius:8px;font-size:18px;min-width:44px;min-height:40px;cursor:pointer}
+.mt-clipe.on{border-color:var(--laranja);background:var(--laranja-bg)}
+.mt-anexo-mini{display:block;max-width:120px;max-height:90px;border-radius:6px;margin-top:4px;border:1px solid var(--borda)}
+.mt-rodape{border-top:1px solid var(--borda);padding-top:14px;margin-top:16px}
 </style>
 </head>
 <body>
@@ -11007,6 +11053,31 @@ function AvModalMeta({
   });
   const [novaAcao, setNovaAcao] = useState('');
   const [comentario, setComentario] = useState('');
+  const [anexo, setAnexo] = useState(null); // foto anexada ao comentário (reduzida)
+  const [fotoMeta, setFotoMeta] = useState(null);
+  const anexoRef = useRef(null);
+  async function escolherAnexo(file) {
+    if (!file) return;
+    if (!/^image\//.test(file.type)) {
+      setErro('Anexe uma foto ou imagem (JPG, PNG).');
+      return;
+    }
+    try {
+      const imagem = await resizeImagem(file, 900, 0.6);
+      const tam = JSON.stringify(meta || {}).length + imagem.length;
+      if (tam > 900000) {
+        setErro('Essa imagem deixaria a meta grande demais. Tente uma foto menor.');
+        return;
+      }
+      setAnexo({
+        imagem,
+        nome: file.name || 'imagem'
+      });
+      setErro('');
+    } catch (e) {
+      setErro('Não consegui ler essa imagem.');
+    }
+  }
   const [justificativa, setJustificativa] = useState('');
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState('');
@@ -11120,17 +11191,21 @@ function AvModalMeta({
     }
   }
   async function comentar() {
-    if (!comentario.trim()) return;
+    if (!comentario.trim() && !anexo) return;
     setSalvando(true);
     try {
       await db.collection('avaliacaoMetas').doc(meta.id).update({
         comentarios: [...(meta.comentarios || []), {
           em: new Date().toISOString(),
           porNome: usuario.nome || '-',
-          texto: comentario.trim()
+          texto: comentario.trim(),
+          ...(anexo ? {
+            anexo
+          } : {})
         }]
       });
       setComentario('');
+      setAnexo(null);
     } catch (err) {
       console.error(err);
       setErro('Não consegui salvar o comentário.');
@@ -11138,63 +11213,123 @@ function AvModalMeta({
     setSalvando(false);
   }
   const alternarEvidencia = id => set('evidencias', (f.evidencias || []).includes(id) ? f.evidencias.filter(x => x !== id) : [...(f.evidencias || []), id]);
-  return /*#__PURE__*/React.createElement("div", {
+  const h = React.createElement;
+  const rot = (ic, txt, extra) => h("label", {
+    className: "mt-rotulo"
+  }, h("span", {
+    className: "mt-ic",
+    "aria-hidden": "true"
+  }, ic), txt, extra);
+  const progresso = avProgressoMeta(f);
+  const situacaoCls = avMetaAtrasada(f) ? 'atrasada' : {
+    'Não iniciada': 'nao-iniciada',
+    'Em andamento': 'andamento',
+    'Concluída': 'concluida',
+    'Parcialmente concluída': 'parcial',
+    'Não concluída': 'nao-concluida',
+    'Cancelada': 'cancelada'
+  }[f.status] || 'nao-iniciada';
+  const pessoas = (funcionarios || []).filter(x => !motivoSemAcesso(x)).sort((x, y) => String(x.nome).localeCompare(String(y.nome), 'pt-BR'));
+  const addAcao = () => {
+    if (novaAcao.trim()) {
+      set('acoes', [...(f.acoes || []), {
+        texto: novaAcao.trim(),
+        feita: false
+      }]);
+      setNovaAcao('');
+    }
+  };
+  return h("div", {
     className: "modal-fundo",
     onClick: e => e.target === e.currentTarget && aoFechar()
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "modal av-modal-registro"
-  }, /*#__PURE__*/React.createElement("h3", {
-    style: {
-      marginTop: 0
-    }
-  }, nova ? 'Nova meta' : 'Meta'), /*#__PURE__*/React.createElement("label", null, "Funcion\xE1rio"), /*#__PURE__*/React.createElement("select", {
+  }, h("div", {
+    className: "modal av-modal-registro mt-modal"
+  }, h("div", {
+    className: "mt-cab"
+  }, h("span", {
+    className: "mt-cab-ic",
+    "aria-hidden": "true"
+  }, "\uD83C\uDFAF"), h("div", null, h("h3", null, nova ? 'Nova meta' : 'Meta'), h("div", {
+    className: "mt-cab-sub"
+  }, nova ? 'Configure uma nova meta de desenvolvimento' : (f.funcionarioNome || (funcionarios.find(x => x.id === f.funcionarioId) || {}).nome || 'Meta de desenvolvimento'))), h("button", {
+    type: "button",
+    className: "mt-fechar",
+    onClick: () => aoFechar(),
+    "aria-label": "Fechar"
+  }, "\u00D7")), h("div", {
+    className: "mt-corpo"
+  }, h("div", {
+    className: "mt-grid"
+  }, h("div", null, rot('\uD83D\uDC64', 'Funcion\xE1rio'), h("select", {
     value: f.funcionarioId,
     onChange: e => set('funcionarioId', e.target.value),
     disabled: !nova
-  }, /*#__PURE__*/React.createElement("option", {
+  }, h("option", {
     value: ""
-  }, "Escolha\u2026"), avaliaveis.map(x => /*#__PURE__*/React.createElement("option", {
+  }, "Escolha\u2026"), (nova ? avaliaveis : funcionarios.filter(x => x.id === f.funcionarioId)).map(x => h("option", {
     key: x.id,
     value: x.id
-  }, x.nome))), /*#__PURE__*/React.createElement("label", null, "T\xEDtulo da meta"), /*#__PURE__*/React.createElement("input", {
+  }, x.nome)))), h("div", null, rot('\uD83C\uDFC6', 'T\xEDtulo da meta'), h("input", {
     value: f.titulo || '',
     onChange: e => set('titulo', e.target.value),
     placeholder: meta && !meta.titulo ? meta.descricao : 'Ex.: Dominar o diagnóstico de placas Genie',
     maxLength: 120,
     "aria-label": "T\xEDtulo da meta"
-  }), /*#__PURE__*/React.createElement("label", null, "Descri\xE7\xE3o"), /*#__PURE__*/React.createElement("textarea", {
-    rows: 2,
+  }))), rot('\uD83D\uDCC4', 'Descri\xE7\xE3o'), h("textarea", {
+    rows: 3,
     value: f.descricao,
     onChange: e => set('descricao', e.target.value),
     "aria-label": "Descri\xE7\xE3o da meta"
-  }), /*#__PURE__*/React.createElement("label", null, "Objetivo esperado"), /*#__PURE__*/React.createElement("input", {
+  }), rot('\uD83C\uDFAF', 'Objetivo esperado'), h("input", {
     value: f.objetivo,
-    onChange: e => set('objetivo', e.target.value)
-  }), /*#__PURE__*/React.createElement("div", {
-    className: "grid2"
-  }, /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("label", null, "Prazo para conclus\xE3o"), /*#__PURE__*/React.createElement("input", {
+    onChange: e => set('objetivo', e.target.value),
+    "aria-label": "Objetivo esperado"
+  }), h("div", {
+    className: "mt-grid"
+  }, h("div", null, rot('\uD83D\uDCC5', 'Prazo para conclus\xE3o'), h("input", {
     type: "date",
     value: f.prazo,
-    onChange: e => set('prazo', e.target.value)
-  })), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("label", null, "Respons\xE1vel pelo acompanhamento"), /*#__PURE__*/React.createElement("input", {
-    value: f.responsavelNome,
-    onChange: e => set('responsavelNome', e.target.value)
-  }))), /*#__PURE__*/React.createElement("div", {
-    className: "grid2"
-  }, /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("label", null, "Situa\xE7\xE3o"), /*#__PURE__*/React.createElement("select", {
+    onChange: e => set('prazo', e.target.value),
+    "aria-label": "Prazo para conclus\xE3o"
+  })), h("div", null, rot('\uD83D\uDC65', 'Respons\xE1vel pelo acompanhamento'), h("select", {
+    value: f.responsavelNome || '',
+    onChange: e => set('responsavelNome', e.target.value),
+    "aria-label": "Respons\xE1vel pelo acompanhamento"
+  }, h("option", {
+    value: ""
+  }, "Escolha\u2026"), f.responsavelNome && !pessoas.some(x => x.nome === f.responsavelNome) && h("option", {
+    value: f.responsavelNome
+  }, f.responsavelNome), pessoas.map(x => h("option", {
+    key: x.id,
+    value: x.nome
+  }, x.nome))))), h("div", {
+    className: "mt-grid"
+  }, h("div", null, rot('\u26A0\uFE0F', 'Situa\xE7\xE3o'), h("div", {
+    className: `mt-situacao mt-s-${situacaoCls}`
+  }, h("span", {
+    className: "mt-ponto",
+    "aria-hidden": "true"
+  }), h("select", {
     value: f.status,
-    onChange: e => set('status', e.target.value)
-  }, AV_STATUS_META.map(s => /*#__PURE__*/React.createElement("option", {
-    key: s
-  }, s))), avMetaAtrasada(f) && /*#__PURE__*/React.createElement("div", {
+    onChange: e => set('status', e.target.value),
+    "aria-label": "Situa\xE7\xE3o"
+  }, AV_STATUS_META.map(x => h("option", {
+    key: x
+  }, x)))), avMetaAtrasada(f) && h("div", {
     className: "av-atrasada"
-  }, "Prazo vencido: aparece como atrasada.")), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("label", null, "Progresso ", (f.acoes || []).length ? '(pelas ações)' : ''), (f.acoes || []).length ? /*#__PURE__*/React.createElement("div", {
-    className: "av-progresso-linha"
-  }, /*#__PURE__*/React.createElement(AvBarraProgresso, {
-    valor: avProgressoMeta(f)
-  })) : /*#__PURE__*/React.createElement("div", {
-    className: "av-progresso-linha"
-  }, /*#__PURE__*/React.createElement("input", {
+  }, "Prazo vencido: aparece como atrasada.")), h("div", null, rot('\uD83D\uDCCA', (f.acoes || []).length ? 'Progresso (pelas a\xE7\xF5es)' : 'Progresso'), h("div", {
+    className: "mt-progresso"
+  }, (f.acoes || []).length ? h("span", {
+    className: "mt-barra",
+    role: "progressbar",
+    "aria-valuenow": progresso,
+    "aria-valuemin": 0,
+    "aria-valuemax": 100
+  }, h("span", {
+    style: {
+      width: `${progresso}%`
+    }
+  })) : h("input", {
     type: "range",
     min: "0",
     max: "100",
@@ -11202,138 +11337,173 @@ function AvModalMeta({
     value: f.progresso || 0,
     onChange: e => set('progresso', Number(e.target.value)),
     "aria-label": "Progresso"
-  }), /*#__PURE__*/React.createElement("b", null, f.progresso || 0, "%")))), /*#__PURE__*/React.createElement("div", {
-    className: "av-secao"
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "av-secao-titulo"
-  }, "A\xE7\xF5es necess\xE1rias"), (f.acoes || []).length === 0 && /*#__PURE__*/React.createElement("div", {
-    className: "av-vazio-pequeno"
-  }, "Nenhuma a\xE7\xE3o. Sem a\xE7\xF5es, o progresso \xE9 informado \xE0 m\xE3o."), /*#__PURE__*/React.createElement("ul", {
-    className: "av-acoes-meta"
-  }, (f.acoes || []).map((a, i) => /*#__PURE__*/React.createElement("li", {
+  }), h("b", null, (f.acoes || []).length ? progresso : f.progresso || 0, "%")))), h("div", {
+    className: "mt-acoes"
+  }, h("div", {
+    className: "mt-acoes-cab"
+  }, h("span", null, h("span", {
+    className: "mt-ic",
+    "aria-hidden": "true"
+  }, "\uD83D\uDCCB"), "A\xE7\xF5es necess\xE1rias"), h("button", {
+    type: "button",
+    className: "mt-link",
+    onClick: () => {
+      if (novaAcao.trim()) addAcao();else document.getElementById('mt-nova-acao')?.focus();
+    }
+  }, "Adicionar a\xE7\xE3o +")), (f.acoes || []).length === 0 && h("div", {
+    className: "av-vazio-pequeno",
+    style: {
+      padding: '6px 12px'
+    }
+  }, "Nenhuma a\xE7\xE3o. Sem a\xE7\xF5es, o progresso \xE9 informado \xE0 m\xE3o."), h("ul", {
+    className: "mt-acoes-lista"
+  }, (f.acoes || []).map((a2, i) => h("li", {
     key: i
-  }, /*#__PURE__*/React.createElement("label", {
-    className: "av-check"
-  }, /*#__PURE__*/React.createElement("input", {
+  }, h("label", null, h("input", {
     type: "checkbox",
-    checked: !!a.feita,
+    checked: !!a2.feita,
     onChange: e => set('acoes', f.acoes.map((x, j) => j === i ? {
       ...x,
       feita: e.target.checked,
       feitaEm: e.target.checked ? avHoje() : ''
     } : x))
-  }), " ", /*#__PURE__*/React.createElement("span", {
-    className: a.feita ? 'feita' : ''
-  }, a.texto)), /*#__PURE__*/React.createElement("button", {
+  }), h("span", {
+    className: a2.feita ? 'feita' : ''
+  }, a2.texto)), h("button", {
     type: "button",
     className: "av-x",
-    "aria-label": `Tirar ${a.texto}`,
+    "aria-label": `Tirar ${a2.texto}`,
     onClick: () => set('acoes', f.acoes.filter((_, j) => j !== i))
-  }, "\xD7")))), /*#__PURE__*/React.createElement("div", {
-    className: "av-linha"
-  }, /*#__PURE__*/React.createElement("input", {
+  }, "\u00D7")))), h("div", {
+    className: "mt-acoes-nova"
+  }, h("input", {
+    id: "mt-nova-acao",
     value: novaAcao,
     onChange: e => setNovaAcao(e.target.value),
     onKeyDown: e => {
-      if (e.key === 'Enter' && novaAcao.trim()) {
+      if (e.key === 'Enter') {
         e.preventDefault();
-        set('acoes', [...(f.acoes || []), {
-          texto: novaAcao.trim(),
-          feita: false
-        }]);
-        setNovaAcao('');
+        addAcao();
       }
     },
     placeholder: "Nova a\xE7\xE3o (ex.: acompanhar 3 diagn\xF3sticos com o supervisor)",
     "aria-label": "Nova a\xE7\xE3o"
-  }), /*#__PURE__*/React.createElement("button", {
+  }), h("button", {
     type: "button",
     className: "btn secundario pequeno",
-    onClick: () => {
-      if (novaAcao.trim()) {
-        set('acoes', [...(f.acoes || []), {
-          texto: novaAcao.trim(),
-          feita: false
-        }]);
-        setNovaAcao('');
-      }
-    }
-  }, "Acrescentar"))), /*#__PURE__*/React.createElement("details", {
-    className: "av-secao"
-  }, /*#__PURE__*/React.createElement("summary", {
-    className: "av-secao-titulo"
-  }, "Mais detalhes"), /*#__PURE__*/React.createElement("label", null, "Crit\xE9rio de conclus\xE3o (como saber que foi cumprida)"), /*#__PURE__*/React.createElement("input", {
+    onClick: addAcao
+  }, "Acrescentar"))), h("details", {
+    className: "mt-detalhes",
+    open: !!meta
+  }, h("summary", null, h("span", {
+    className: "mt-ic",
+    "aria-hidden": "true"
+  }, "\uD83D\uDCAC"), "Mais detalhes"), rot('', 'Crit\xE9rio de conclus\xE3o (como saber que foi cumprida)'), h("input", {
     value: f.criterioConclusao,
     onChange: e => set('criterioConclusao', e.target.value)
-  }), /*#__PURE__*/React.createElement("label", {
+  }), h("label", {
     className: "av-check"
-  }, /*#__PURE__*/React.createElement("input", {
+  }, h("input", {
     type: "checkbox",
     checked: !!f.visivelFuncionario,
     onChange: e => set('visivelFuncionario', e.target.checked)
-  }), " Vis\xEDvel para o funcion\xE1rio")), f.status === 'Cancelada' && (!meta || meta.status !== 'Cancelada') && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("label", null, "Justificativa do cancelamento (obrigat\xF3ria)"), /*#__PURE__*/React.createElement("input", {
-    value: justificativa,
-    onChange: e => setJustificativa(e.target.value)
-  })), meta && meta.justificativaCancelamento && /*#__PURE__*/React.createElement("div", {
-    className: "av-dica"
-  }, "Cancelada: ", meta.justificativaCancelamento), f.funcionarioId && evidenciasPossiveis.length > 0 && /*#__PURE__*/React.createElement("details", {
+  }), " Vis\xEDvel para o funcion\xE1rio"), f.funcionarioId && evidenciasPossiveis.length > 0 && h("details", {
     className: "av-secao"
-  }, /*#__PURE__*/React.createElement("summary", {
+  }, h("summary", {
     className: "av-secao-titulo"
-  }, "Evid\xEAncias (registros ligados a esta meta): ", (f.evidencias || []).length), evidenciasPossiveis.map(r => /*#__PURE__*/React.createElement("label", {
+  }, "Evid\xEAncias (registros ligados a esta meta): ", (f.evidencias || []).length), evidenciasPossiveis.map(r => h("label", {
     key: r.id,
     className: "av-check av-evidencia"
-  }, /*#__PURE__*/React.createElement("input", {
+  }, h("input", {
     type: "checkbox",
     checked: (f.evidencias || []).includes(r.id),
     onChange: () => alternarEvidencia(r.id)
-  }), " ", formatarDataBr(r.dataOcorrido), " \u2014 ", r.descricao))), meta && /*#__PURE__*/React.createElement("div", {
-    className: "av-secao"
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "av-secao-titulo"
-  }, "Coment\xE1rios e atualiza\xE7\xF5es"), (meta.comentarios || []).length === 0 ? /*#__PURE__*/React.createElement("div", {
-    className: "av-vazio-pequeno"
-  }, "Nenhum coment\xE1rio.") : /*#__PURE__*/React.createElement("ul", {
-    className: "av-lista"
-  }, meta.comentarios.map((c, i) => /*#__PURE__*/React.createElement("li", {
+  }), " ", formatarDataBr(r.dataOcorrido), " \u2014 ", r.descricao))), meta && h(React.Fragment, null, rot('', 'Coment\xE1rios e atualiza\xE7\xF5es'), (meta.comentarios || []).length > 0 && h("ul", {
+    className: "av-lista mt-comentarios"
+  }, meta.comentarios.map((c, i) => h("li", {
     key: i
-  }, quandoBrasilia(c.em), " \u2014 ", c.porNome, ": ", c.texto))), /*#__PURE__*/React.createElement("div", {
-    className: "av-linha"
-  }, /*#__PURE__*/React.createElement("input", {
+  }, quandoBrasilia(c.em), " \u2014 ", c.porNome, c.texto ? ': ' + c.texto : '', c.anexo && c.anexo.imagem && h("img", {
+    src: c.anexo.imagem,
+    alt: c.anexo.nome || 'anexo',
+    className: "mt-anexo-mini foto-clicavel",
+    onClick: () => setFotoMeta({
+      fotos: [{
+        src: c.anexo.imagem,
+        legenda: `${c.porNome} · ${quandoBrasilia(c.em)}`
+      }],
+      indice: 0
+    })
+  })))), h("div", {
+    className: "mt-comentar"
+  }, h("input", {
     value: comentario,
     onChange: e => setComentario(e.target.value),
-    placeholder: "Escreva um coment\xE1rio",
+    onKeyDown: e => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        comentar();
+      }
+    },
+    placeholder: "Escreva um coment\xE1rio\u2026",
     "aria-label": "Coment\xE1rio"
-  }), /*#__PURE__*/React.createElement("button", {
+  }), h("button", {
+    type: "button",
+    className: `mt-clipe ${anexo ? 'on' : ''}`,
+    onClick: () => anexoRef.current && anexoRef.current.click(),
+    "aria-label": "Anexar imagem",
+    title: anexo ? `Anexo: ${anexo.nome}` : 'Anexar imagem'
+  }, "\uD83D\uDCCE"), h("button", {
     type: "button",
     className: "btn secundario pequeno",
     onClick: comentar,
-    disabled: salvando || !comentario.trim()
-  }, "Comentar"))), meta && (meta.historico || []).length > 0 && /*#__PURE__*/React.createElement("details", {
+    disabled: salvando || !comentario.trim() && !anexo
+  }, "Comentar"), h("input", {
+    ref: anexoRef,
+    type: "file",
+    accept: "image/*",
+    style: {
+      display: 'none'
+    },
+    onChange: e => {
+      escolherAnexo(e.target.files[0]);
+      e.target.value = '';
+    }
+  })), anexo && h("div", {
+    className: "av-dica"
+  }, "\uD83D\uDCCE ", anexo.nome, " ", h("button", {
+    type: "button",
+    className: "av-link",
+    onClick: () => setAnexo(null)
+  }, "tirar"))), meta && (meta.historico || []).length > 0 && h("details", {
     className: "av-secao"
-  }, /*#__PURE__*/React.createElement("summary", {
+  }, h("summary", {
     className: "av-secao-titulo"
-  }, "Hist\xF3rico"), /*#__PURE__*/React.createElement("ul", {
+  }, "Hist\xF3rico"), h("ul", {
     className: "av-lista"
-  }, meta.historico.slice().reverse().map((h, i) => /*#__PURE__*/React.createElement("li", {
+  }, meta.historico.slice().reverse().map((x, i) => h("li", {
     key: i
-  }, quandoBrasilia(h.em), " \u2014 ", h.porNome, " ", h.texto)))), erro && /*#__PURE__*/React.createElement("div", {
+  }, quandoBrasilia(x.em), " \u2014 ", x.porNome, " ", x.texto))))), f.status === 'Cancelada' && (!meta || meta.status !== 'Cancelada') && h(React.Fragment, null, rot('', 'Justificativa do cancelamento (obrigat\xF3ria)'), h("input", {
+    value: justificativa,
+    onChange: e => setJustificativa(e.target.value)
+  })), meta && meta.justificativaCancelamento && h("div", {
+    className: "av-dica"
+  }, "Cancelada: ", meta.justificativaCancelamento), erro && h("div", {
     className: "av-erro",
     role: "alert"
-  }, erro), excluindo ? /*#__PURE__*/React.createElement("div", {
+  }, erro), excluindo ? h("div", {
     className: "av-confirma-exclusao",
     role: "alertdialog",
     "aria-label": "Confirmar exclus\xE3o da meta"
-  }, /*#__PURE__*/React.createElement("strong", null, "Excluir esta meta?"), /*#__PURE__*/React.createElement("div", {
+  }, h("strong", null, "Excluir esta meta?"), h("div", {
     className: "av-dica"
-  }, "Ela sai das listas e o funcion\xE1rio deixa de v\xEA-la. Avalia\xE7\xF5es j\xE1 aprovadas n\xE3o mudam, e fica registrado quem excluiu e quando."), /*#__PURE__*/React.createElement("input", {
+  }, "Ela sai das listas e o funcion\xE1rio deixa de v\xEA-la. Avalia\xE7\xF5es j\xE1 aprovadas n\xE3o mudam, e fica registrado quem excluiu e quando."), h("input", {
     value: motivoExclusao,
     onChange: e => setMotivoExclusao(e.target.value),
     placeholder: "Motivo (opcional)",
     "aria-label": "Motivo da exclus\xE3o"
-  }), /*#__PURE__*/React.createElement("div", {
+  }), h("div", {
     className: "av-acoes"
-  }, /*#__PURE__*/React.createElement("button", {
+  }, h("button", {
     type: "button",
     className: "btn secundario",
     onClick: () => {
@@ -11341,30 +11511,33 @@ function AvModalMeta({
       setMotivoExclusao('');
     },
     disabled: salvando
-  }, "Cancelar"), /*#__PURE__*/React.createElement("button", {
+  }, "Cancelar"), h("button", {
     type: "button",
     className: "btn perigo",
     onClick: excluirMeta,
     disabled: salvando
-  }, salvando ? 'Excluindo…' : 'Sim, excluir meta'))) : /*#__PURE__*/React.createElement("div", {
-    className: "av-acoes"
-  }, podeExcluir && /*#__PURE__*/React.createElement("button", {
+  }, salvando ? 'Excluindo…' : 'Sim, excluir meta'))) : h("div", {
+    className: "av-acoes mt-rodape"
+  }, podeExcluir && h("button", {
     type: "button",
     className: "btn perigo-texto",
     style: {
       marginRight: 'auto'
     },
     onClick: () => setExcluindo(true)
-  }, "\uD83D\uDDD1 Excluir meta"), /*#__PURE__*/React.createElement("button", {
+  }, "\uD83D\uDDD1 Excluir meta"), h("button", {
     type: "button",
     className: "btn secundario",
     onClick: () => aoFechar()
-  }, "Fechar"), /*#__PURE__*/React.createElement("button", {
+  }, "Fechar"), h("button", {
     type: "button",
     className: "btn",
     onClick: salvar,
     disabled: salvando
-  }, salvando ? 'Salvando…' : 'Salvar meta'))));
+  }, salvando ? 'Salvando…' : '\uD83D\uDCBE Salvar meta')))), h(FotoAmpliada, {
+    url: fotoMeta,
+    aoFechar: () => setFotoMeta(null)
+  }));
 }
 const avMetaAtrasada = m => m.prazo && m.prazo < avHoje() && !['Concluída', 'Cancelada', 'Não concluída', 'Parcialmente concluída'].includes(m.status);
 // progresso: com ações, a fração de ações concluídas; sem ações, o valor informado (meta concluída = 100%)
