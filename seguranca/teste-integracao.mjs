@@ -339,11 +339,15 @@ try {
   etapa = 'avaliação passo 14'; await w.page.locator('.av-modal-avaliacao .av-confirmar button', { hasText: /^Aprovar$/ }).click(); await esperar(2000);
   const avs0 = await listar('avaliacoesTrimestrais'), pubs0 = await listar('avaliacoesPublicadas');
   const txtTrava = await w.page.locator('.av-modal-avaliacao .av-selo-lib').first().innerText().catch(() => '');
-  passo('avaliação: aprovar conclui e TRAVA, sem liberar ao colaborador (aguarda "Liberar avaliação")', avs0.length === 1 && avs0[0].status === 'aprovada' && avs0[0].aguardandoEnvio === true && pubs0.length === 0 && /aguardando liberação/.test(txtTrava), JSON.stringify(avs0.map(a => [a.status, a.aguardandoEnvio])) + ' ' + pubs0.length);
-  etapa = 'avaliação passo 14b'; await w.page.locator('.av-modal-avaliacao button', { hasText: 'Liberar avaliação' }).click(); await esperar(2000);
+  passo('avaliação: aprovar trava e fica "Aguardando assinatura do avaliador" (colaborador ainda não vê)', avs0.length === 1 && avs0[0].status === 'aprovada' && avs0[0].aguardandoEnvio === true && pubs0.length === 0 && /Aguardando assinatura do avaliador/.test(txtTrava), JSON.stringify(avs0.map(a => [a.status, a.aguardandoEnvio])) + ' ' + pubs0.length);
+  etapa = 'avaliação passo 14b'; await w.page.locator('.av-modal-avaliacao button', { hasText: 'Assinar e enviar' }).click(); await esperar(500);
+  const dlgAv = w.page.locator('.av-assinar');
+  const nomeIni = await dlgAv.locator('input[aria-label="Nome completo para a assinatura"]').inputValue().catch(() => '');
+  const botaoTravado = await dlgAv.locator('button', { hasText: /^Assinar$/ }).isDisabled().catch(() => false);
+  await dlgAv.locator('input[aria-label="Confirmo a assinatura"]').check(); await dlgAv.locator('button', { hasText: /^Assinar$/ }).click(); await esperar(2500);
   const avs = await listar('avaliacoesTrimestrais'), pubs = await listar('avaliacoesPublicadas');
   const notifAv = (await listar('notificacoes')).filter(n => n.tipo === 'avaliacao' && n.funcionarioId === 'FUN');
-  passo('avaliação: "Liberar avaliação" publica, registra quem liberou e avisa o colaborador', avs.length === 1 && avs[0].aguardandoEnvio === false && !!avs[0].encaminhadaEm && pubs.length === 1 && pubs[0].funcionarioId === 'FUN' && !!pubs[0].liberadaEm && notifAv.length === 1, JSON.stringify(avs.map(a => [a.status, a.aguardandoEnvio])) + ' ' + pubs.length + ' notif ' + notifAv.length);
+  passo('assinatura do avaliador: obrigatória (botão só libera com a confirmação), registra nome/data e envia ao colaborador com aviso', nomeIni === 'Walter Teste' && botaoTravado && avs.length === 1 && avs[0].aguardandoEnvio === false && !!avs[0].encaminhadaEm && !!(avs[0].assinaturaAvaliador && avs[0].assinaturaAvaliador.porId === 'WAL' && /^data:image/.test(avs[0].assinaturaAvaliador.imagem)) && pubs.length === 1 && pubs[0].funcionarioId === 'FUN' && !!(pubs[0].assinaturaAvaliador) && !pubs[0].assinaturaAvaliado && notifAv.length === 1, JSON.stringify(avs.map(a => [a.status, a.aguardandoEnvio])) + ' ' + pubs.length + ' notif ' + notifAv.length);
   etapa = 'avaliação passo 15'; await w.page.locator('.av-modal-avaliacao button', { hasText: 'Fechar' }).first().click();
   etapa = 'avaliação passo 16'; await w.page.locator('.av-secao-cab .av-voltar').click(); await w.page.locator('.av-area[data-secao=metas]').click(); await w.page.waitForTimeout(500);
   etapa = 'avaliação passo 17'; await w.page.locator('.av-filtros button', { hasText: 'Nova meta' }).click();
@@ -373,6 +377,16 @@ try {
   await fabio.page.locator('.av-perfil-secao .av-voltar').click().catch(() => {}); await fabio.page.locator('.av-area[data-secao=relatorios]').click().catch(() => {}); await fabio.page.waitForTimeout(1200);
   const tf = tCab + tMetas + await fabio.page.locator('.av-modulo').innerText().catch(() => '');
   passo('avaliação: funcionário vê a própria ficha, avaliação aprovada e a meta, sem os registros', /trimestre de/.test(tCab) && /Conferir as peças/.test(tMetas) && /trimestre de/.test(tf) && /Evolução trimestral/.test(tf) && !/Organizou a bancada/.test(tf), tf.slice(0, 300));
+  // ciência e assinatura do avaliado (PDF definitivo só depois)
+  etapa = 'assinatura do avaliado';
+  const pdfAntes = await fabio.page.locator('.av-tabela button', { hasText: /^PDF$/ }).count();
+  await fabio.page.locator('.av-tabela button', { hasText: 'Ler e assinar' }).first().click(); await esperar(600);
+  const txtLeitura = await fabio.page.locator('.av-minha').innerText().catch(() => '');
+  await fabio.page.locator('.av-minha button', { hasText: 'Assinar ciência' }).click(); await esperar(400);
+  const dlgF = fabio.page.locator('.av-assinar');
+  await dlgF.locator('input[aria-label="Confirmo a assinatura"]').check(); await dlgF.locator('button', { hasText: /^Assinar$/ }).click(); await esperar(2500);
+  const pubF = (await listar('avaliacoesPublicadas')).find(x => x.funcionarioId === 'FUN') || {};
+  passo('assinatura do avaliado: lê a avaliação completa, assina a ciência (não concordância) e só então o PDF definitivo aparece', pdfAntes === 0 && /não significa que concorda/.test(txtLeitura) && !!(pubF.assinaturaAvaliado && pubF.assinaturaAvaliado.porId === 'FUN' && pubF.assinaturaAvaliado.nome === 'Fábio Teste') && await fabio.page.locator('.av-minha button', { hasText: 'Baixar PDF definitivo' }).count() === 1, JSON.stringify({ pdfAntes, ass: pubF.assinaturaAvaliado && pubF.assinaturaAvaliado.nome }));
   passo('avaliação: funcionário sem erro de permissão', fabio.erros.length === 0, fabio.erros.join(' | '));
   // 8) Tempo real entre dois usuários (Orçamentos): o que um faz aparece para o outro sem recarregar
   etapa = 'tempo real';
@@ -474,7 +488,7 @@ try {
   let pdfT = '';
   if (dl) { const caminho = await dl.path().catch(() => null); if (caminho) pdfT = (await import('node:fs')).readFileSync(caminho, 'latin1'); }
   passo('relatório único: o histórico abre o mesmo relatório oficial (sem segundo gerador)', semGerador && !!dl && /^Avaliação de desempenho - Fábio/.test(dl.suggestedFilename()) && pdfT.startsWith('%PDF'), JSON.stringify({ semGerador, arquivo: dl && dl.suggestedFilename() }));
-  passo('relatório único: reflete o conteúdo revisado e aprovado (formação editada, conclusão do avaliador) com todas as seções', ['NOTA FINAL', 'RESUMO DO DESEMPENHO', 'PONTOS POSITIVOS', 'PONTOS QUE PRECISAM MELHORAR', 'EVOLU', 'METAS E RESULTADOS', 'RELEVANTES', 'trabalho em altura', 'PLANO DE DESENVOLVIMENTO', 'CONCLUS', 'FEEDBACK', 'Concluo que o per', 'Relat', 'PREENCHIDA POR', 'AVALIADORES', 'Registros di', 'Walter Teste', 'F\xe1bio Teste', 'avaliado'].every(t => pdfT.includes(t)) && !pdfT.includes('COMENT') && !/PERFIL DE ACESSO|Usu.rio cadastrado|DADOS CADASTRAIS/i.test(pdfT), ['NOTA FINAL', 'RESUMO DO DESEMPENHO', 'PONTOS POSITIVOS', 'PONTOS QUE PRECISAM MELHORAR', 'EVOLU', 'METAS E RESULTADOS', 'RELEVANTES', 'trabalho em altura', 'PLANO DE DESENVOLVIMENTO', 'CONCLUS', 'FEEDBACK', 'Concluo que o per', 'Relat', 'PREENCHIDA POR', 'AVALIADORES', 'Registros di', 'Walter Teste', 'F\xe1bio Teste', 'avaliado'].filter(t => !pdfT.includes(t)).join(','));
+  passo('relatório único: reflete o conteúdo revisado e aprovado (formação editada, conclusão do avaliador) com todas as seções', ['NOTA FINAL', 'RESUMO DO DESEMPENHO', 'PONTOS POSITIVOS', 'PONTOS QUE PRECISAM MELHORAR', 'EVOLU', 'METAS E RESULTADOS', 'RELEVANTES', 'trabalho em altura', 'PLANO DE DESENVOLVIMENTO', 'CONCLUS', 'FEEDBACK', 'Concluo que o per', 'Relat', 'Assinado em', 'PREENCHIDA POR', 'AVALIADORES', 'Registros di', 'Walter Teste', 'F\xe1bio Teste', 'avaliado'].every(t => pdfT.includes(t)) && !pdfT.includes('COMENT') && !/PERFIL DE ACESSO|Usu.rio cadastrado|DADOS CADASTRAIS/i.test(pdfT), ['NOTA FINAL', 'RESUMO DO DESEMPENHO', 'PONTOS POSITIVOS', 'PONTOS QUE PRECISAM MELHORAR', 'EVOLU', 'METAS E RESULTADOS', 'RELEVANTES', 'trabalho em altura', 'PLANO DE DESENVOLVIMENTO', 'CONCLUS', 'FEEDBACK', 'Concluo que o per', 'Relat', 'Assinado em', 'PREENCHIDA POR', 'AVALIADORES', 'Registros di', 'Walter Teste', 'F\xe1bio Teste', 'avaliado'].filter(t => !pdfT.includes(t)).join(','));
   // excluir meta: cancelar não muda nada; confirmar marca como excluída (auditoria), some da tela, avaliação continua
   etapa = 'excluir meta';
   await w.page.locator('.av-secao-cab .av-voltar').click().catch(() => {}); await w.page.locator('.av-area[data-secao=metas]').click(); await esperar(800);

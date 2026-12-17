@@ -367,13 +367,17 @@ service cloud.firestore {
           // aprovada: só registrar o feedback…
           || (resource.data.status in ['aprovada', 'feedback'] && request.resource.data.status == 'feedback'
               && mudou().hasOnly(['status', 'feedbackEm', 'feedbackPorId', 'feedbackPorNome', 'compromissosFeedback', 'historico']))
-          // …encaminhar ao colaborador (aprovada e travada → liberada; não volta a travar sem reabrir)
+          // …assinar como avaliador (obrigatório) e enviar ao colaborador (não volta a travar sem nova versão)
           || (resource.data.status in ['aprovada', 'feedback'] && request.resource.data.status == resource.data.status
               && resource.data.get('aguardandoEnvio', false) == true && request.resource.data.aguardandoEnvio == false
-              && mudou().hasOnly(['aguardandoEnvio', 'encaminhadaEm', 'encaminhadaPorId', 'encaminhadaPorNome', 'historico']))
+              && request.resource.data.get('assinaturaAvaliador', null) != null
+              && request.resource.data.assinaturaAvaliador.porId == fid()
+              && request.resource.data.assinaturaAvaliador.get('imagem', '').size() > 0
+              && mudou().hasOnly(['aguardandoEnvio', 'encaminhadaEm', 'encaminhadaPorId', 'encaminhadaPorNome', 'assinaturaAvaliador', 'historico']))
           // …ou reabrir para correção guardando a versão aprovada, com justificativa
           || (resource.data.status in ['aprovada', 'feedback'] && request.resource.data.status == 'em_revisao'
-              && mudou().hasOnly(['status', 'versoes', 'historico'])
+              && mudou().hasOnly(['status', 'versoes', 'historico', 'assinaturaAvaliador'])
+              && request.resource.data.get('assinaturaAvaliador', null) == null
               && request.resource.data.get('versoes', []).size() == resource.data.get('versoes', []).size() + 1
               && request.resource.data.versoes[request.resource.data.versoes.size() - 1].get('justificativa', '').size() > 0)
         );
@@ -387,7 +391,17 @@ service cloud.firestore {
       allow write: if gestor() && alvoPermitido(request.resource.data.funcionarioId)
         && getAfter(/databases/$(database)/documents/avaliacoesTrimestrais/$(id)).data.get('aguardandoEnvio', false) == false
         && getAfter(/databases/$(database)/documents/avaliacoesTrimestrais/$(id)).data.status in ['aprovada', 'feedback']
-        && getAfter(/databases/$(database)/documents/avaliacoesTrimestrais/$(id)).data.funcionarioId == request.resource.data.funcionarioId;
+        && getAfter(/databases/$(database)/documents/avaliacoesTrimestrais/$(id)).data.funcionarioId == request.resource.data.funcionarioId
+        // a gestão não cria nem apaga a assinatura do avaliado (só uma nova versão enviada a substitui)
+        && (request.resource.data.get('assinaturaAvaliado', null) == (resource == null ? null : resource.data.get('assinaturaAvaliado', null))
+            || (request.resource.data.get('assinaturaAvaliado', null) == null && resource != null
+                && request.resource.data.get('versao', 0) != resource.data.get('versao', 0)));
+      // ciência do avaliado: ele mesmo, uma vez, só acrescentando a própria assinatura
+      allow update: if ativo() && resource.data.funcionarioId == fid() && minhaAv()
+        && resource.data.get('assinaturaAvaliado', null) == null
+        && mudou().hasOnly(['assinaturaAvaliado'])
+        && request.resource.data.assinaturaAvaliado.porId == fid()
+        && request.resource.data.assinaturaAvaliado.get('imagem', '').size() > 0;
       allow delete: if false;
     }
     match /avaliacaoMetas/{id} {

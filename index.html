@@ -2017,6 +2017,10 @@
 .av-cat-ic-mini{font-size:12px;margin-right:2px}
 .av-meta-cat-ic{width:38px;height:38px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:20px;flex:0 0 38px}
 .av-cat{display:inline-flex;align-items:center;gap:4px;border-radius:12px;padding:2px 10px;font-size:11.5px;font-weight:700}
+.av-assinar{max-width:520px}
+.av-assinar-decl{background:var(--laranja-bg);border:1px solid var(--laranja);border-radius:8px;padding:10px;font-size:13px;margin-bottom:8px}
+.av-assinaturas-box{margin-top:14px;padding:12px;border:1px solid var(--borda);border-radius:10px;background:var(--fundo);font-size:13.5px;display:flex;flex-direction:column;gap:4px}
+.av-pendente-ass{color:var(--laranja)}
 </style>
 </head>
 <body>
@@ -6949,34 +6953,128 @@ function avAguardandoEnvio(a) {
   return !!a && (a.status === 'aprovada' || a.status === 'feedback') && a.aguardandoEnvio === true;
 }
 // estado de liberação para quem avalia: privada / concluída aguardando / liberada / retificada
-function avEstadoLiberacao(a) {
+// publicações (avaliações enviadas) que a gestão consegue ver — usadas para saber se o avaliado já assinou
+let avPublicadasPorId = {};
+// situação do fluxo de assinaturas
+function avEstadoLiberacao(a, pubArg) {
   if (!a) return null;
+  const pub = pubArg !== undefined ? pubArg : avPublicadasPorId[a.id];
   if (a.status === 'rascunho' || a.status === 'em_revisao') return a.encaminhadaEm ? {
     k: 'retificando',
-    t: '✏️ Em retificação — o colaborador vê a versão liberada anterior'
+    t: '✏️ Em elaboração — nova versão (a anterior continua com o colaborador)'
   } : {
     k: 'privada',
-    t: '🔒 Em preenchimento (privada)'
+    t: '🔒 Em elaboração'
   };
-  if (avAguardandoEnvio(a)) return a.encaminhadaEm ? {
-    k: 'retificada',
-    t: '🔒 Retificada — aguardando nova liberação'
-  } : {
+  if (avAguardandoEnvio(a)) return {
     k: 'concluida',
-    t: '🔒 Concluída — aguardando liberação'
+    t: '✍️ Aguardando assinatura do avaliador'
+  };
+  if (pub && pub.assinaturaAvaliado) return {
+    k: 'liberada',
+    t: '✅ Concluída e assinada'
   };
   return {
-    k: 'liberada',
-    t: '✅ Liberada ao colaborador'
+    k: 'retificada',
+    t: '⏳ Aguardando ciência e assinatura do avaliado'
   };
 }
 function AvSeloLiberacao({
-  a
+  a,
+  pub
 }) {
-  const e = avEstadoLiberacao(a);
+  const e = avEstadoLiberacao(a, pub);
   return e ? /*#__PURE__*/React.createElement("span", {
     className: `av-selo-lib av-selo-${e.k}`
   }, e.t) : null;
+}
+// PDF definitivo só depois das DUAS assinaturas (gerado da versão enviada e assinada); antes disso, só o preliminar
+function avPdfDefinitivoDisponivel(a) {
+  const pub = a && avPublicadasPorId[a.id];
+  return !!(pub && pub.assinaturaAvaliado);
+}
+function avAbrirPdf(a, f, config, metas, extra) {
+  const pub = avPublicadasPorId[a.id];
+  if (pub && pub.assinaturaAvaliado) return avGerarPdf(pub, false);
+  return avGerarPdf({
+    ...avPublicacao(a, f, config, (metas || []).filter(m => m.origemAvaliacaoId === a.id)),
+    ...(extra || {})
+  }, true);
+}
+// ---- assinatura digital (nome completo em letra cursiva — o mesmo mecanismo das assinaturas de orçamentos)
+function AvDialogoAssinatura({
+  titulo,
+  declaracao,
+  nomeInicial,
+  aoCancelar,
+  aoAssinar
+}) {
+  const h = React.createElement;
+  const [nome, setNome] = useState(nomeInicial || '');
+  const [ciente, setCiente] = useState(false);
+  const [enviando, setEnviando] = useState(false);
+  const limpo = nome.trim().replace(/\s+/g, ' ');
+  async function assinar() {
+    if (!limpo || limpo.split(' ').length < 2 || !ciente) return;
+    setEnviando(true);
+    try {
+      const imagem = await gerarImagemAssinaturaDigitada(limpo);
+      await aoAssinar({
+        imagem,
+        nome: limpo
+      });
+    } catch (err) {
+      console.error(err);
+      alert('Não consegui registrar a assinatura. Tente de novo.');
+    }
+    setEnviando(false);
+  }
+  return h("div", {
+    className: "modal-fundo",
+    style: {
+      zIndex: 1300
+    },
+    onClick: e => e.target === e.currentTarget && !enviando && aoCancelar()
+  }, h("div", {
+    className: "modal av-assinar"
+  }, h("h3", {
+    style: {
+      marginTop: 0
+    }
+  }, "\u270D\uFE0F ", titulo), h("div", {
+    className: "av-assinar-decl"
+  }, declaracao), h("label", null, "Nome completo"), h("input", {
+    value: nome,
+    onChange: e => setNome(e.target.value),
+    "aria-label": "Nome completo para a assinatura",
+    autoComplete: "name"
+  }), h(PreviaAssinaturaDigitada, {
+    nome: limpo
+  }), h("label", {
+    className: "av-check",
+    style: {
+      marginTop: 10
+    }
+  }, h("input", {
+    type: "checkbox",
+    checked: ciente,
+    onChange: e => setCiente(e.target.checked),
+    "aria-label": "Confirmo a assinatura"
+  }), " Confirmo que esta \xE9 a minha assinatura e que li o conte\xFAdo."), limpo && limpo.split(' ').length < 2 && h("div", {
+    className: "av-dica"
+  }, "Digite nome e sobrenome."), h("div", {
+    className: "av-acoes"
+  }, h("button", {
+    type: "button",
+    className: "btn secundario",
+    onClick: aoCancelar,
+    disabled: enviando
+  }, "Cancelar"), h("button", {
+    type: "button",
+    className: "btn",
+    onClick: assinar,
+    disabled: enviando || !ciente || limpo.split(' ').length < 2
+  }, enviando ? 'Assinando…' : 'Assinar'))));
 }
 function avFuncionariosVisiveis(usuario, funcionarios) {
   return (funcionarios || []).filter(f => f.id !== usuario.id && !motivoSemAcesso(f) && avPodeVer(usuario, f)).sort((a, b) => String(a.nome).localeCompare(String(b.nome)));
@@ -8981,6 +9079,8 @@ function avPublicacao(av, funcionario, config, metasNovas) {
 // a área "Relatórios" e a "Minha ficha" só abrem este mesmo documento. Usa só o que o avaliador registrou —
 // nada é reescrito ou inventado. Sem dados internos (perfil, usuário, cadastro, anotações, transcrições).
 async function avGerarPdf(p, preliminar) {
+  // validação: sem a assinatura do avaliado, nunca sai como definitivo
+  if (!preliminar && !(p && p.assinaturaAvaliado)) preliminar = true;
   let formacao = null,
     anterior = null;
   try {
@@ -9178,23 +9278,35 @@ async function gerarPdfAvaliacao(p, preliminar, formacao, anterior) {
   await texto(p.feedbackEm ? `Feedback realizado em ${formatarDataBr(p.feedbackEm)}.` : 'Feedback ainda não registrado.');
   if (p.compromissosFeedback) await texto(`Compromissos combinados: ${p.compromissosFeedback}`);
   if (p.media) await texto(`Conclusão: nota final ${avTxtNota(p.media)} de 5 — ${AV_ESCALA[Math.min(5, Math.max(1, cheias))]}.`, 10, 'bold');
-  // assinaturas
-  y += 14;
-  await garantir(18);
-  doc.setDrawColor(...FRACO);
-  doc.setLineWidth(0.3);
-  doc.line(mx, y, mx + 75, y);
-  doc.line(210 - mx - 75, y, 210 - mx, y);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9.5);
-  doc.setTextColor(...TXT);
-  doc.text(doc.splitTextToSize(avaliadorNome || ' ', 75)[0], mx, y + 5);
-  doc.text(doc.splitTextToSize(p.funcionarioNome || ' ', 75)[0], 210 - mx - 75, y + 5);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
-  doc.setTextColor(...FRACO);
-  doc.text('Avaliador', mx, y + 9.5);
-  doc.text('Funcionário avaliado', 210 - mx - 75, y + 9.5);
+  // assinaturas (imagem + nome + data e hora de cada uma)
+  y += 10;
+  await garantir(46);
+  const blocoAss = (x, ass, papel, nomePadrao, obs) => {
+    if (ass && ass.imagem) {
+      try {
+        doc.addImage(ass.imagem, 'PNG', x + 4, y, 67, 16);
+      } catch (e) {}
+    }
+    doc.setDrawColor(...FRACO);
+    doc.setLineWidth(0.3);
+    doc.line(x, y + 17, x + 75, y + 17);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    doc.setTextColor(...TXT);
+    doc.text(doc.splitTextToSize((ass && ass.nome) || nomePadrao || ' ', 75)[0], x, y + 22);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.5);
+    doc.setTextColor(...FRACO);
+    doc.text(papel, x, y + 26.5);
+    doc.text(ass && ass.em ? `Assinado em ${new Date(ass.em).toLocaleString('pt-BR', {
+      dateStyle: 'short',
+      timeStyle: 'short'
+    })}` : papel === 'Avaliador' && p.assinaturaAvaliado ? 'Enviada antes da assinatura digital' : 'Aguardando assinatura', x, y + 31);
+    if (obs) doc.text(doc.splitTextToSize(obs, 75), x, y + 35.5);
+  };
+  blocoAss(mx, p.assinaturaAvaliador, 'Avaliador', avaliadorNome);
+  blocoAss(210 - mx - 75, p.assinaturaAvaliado, 'Funcionário avaliado', p.funcionarioNome, 'Assinatura de ciência do conteúdo (não implica concordância com notas ou comentários).');
+  y += 44;
   const total = doc.getNumberOfPages();
   for (let i = 1; i <= total; i++) {
     doc.setPage(i);
@@ -9475,7 +9587,7 @@ function AvEditorAvaliacao({
       });
       await lote.commit();
       setAprovando(false);
-      setMsg('✓ Avaliação concluída e travada. O colaborador ainda NÃO vê: baixe o PDF, converse com ele e depois clique em "Liberar avaliação".');
+      setMsg('✓ Aprovada e travada. Agora falta a sua assinatura: clique em "Assinar e enviar" (o colaborador ainda não vê).');
     } catch (err) {
       console.error(err);
       setErro('Não consegui aprovar. Nada foi alterado.');
@@ -9515,22 +9627,34 @@ function AvEditorAvaliacao({
     }
     setSalvando(false);
   }
-  async function encaminhar() {
-    if (!confirm(`Liberar a avaliação do ${avRotuloTri(avaliacao.trimestre)} para ${funcionario ? funcionario.nome : 'o colaborador'}?\n\nA partir de agora ele(a) vê esta avaliação (só esta) em "Minha ficha" e recebe uma notificação.`)) return;
+  const [assinandoEnvio, setAssinandoEnvio] = useState(false);
+  // o avaliador assina (obrigatório) e a avaliação é enviada ao colaborador — fica travada; mudar depois = nova versão
+  async function encaminhar(assinatura) {
+    if (!assinatura) return;
     setSalvando(true);
     setErro('');
     try {
       const metasNovas = (metas || []).filter(m => m.origemAvaliacaoId === avaliacao.id);
       const lote = db.batch();
       const agoraIso = new Date().toISOString();
+      const assinaturaAvaliador = {
+        imagem: assinatura.imagem,
+        nome: assinatura.nome,
+        porId: usuario.id,
+        porNome: usuario.nome || '-',
+        em: agoraIso
+      };
       lote.update(ref, {
         aguardandoEnvio: false,
         encaminhadaEm: agoraIso,
         encaminhadaPorId: usuario.id,
         encaminhadaPorNome: usuario.nome || '-',
-        historico: [...(avaliacao.historico || []), hist(avaliacao.encaminhadaEm ? 'liberou a versão retificada ao colaborador' : 'liberou a avaliação ao colaborador')]
+        assinaturaAvaliador,
+        historico: [...(avaliacao.historico || []), hist(`assinou como avaliador (${assinatura.nome}) e enviou ${avaliacao.encaminhadaEm ? 'a nova versão' : 'a avaliação'} ao colaborador para ciência e assinatura`)]
       });
       const pub = avPublicacao(avaliacao, funcionario, config, metasNovas);
+      pub.assinaturaAvaliador = assinaturaAvaliador;
+      pub.versao = (avaliacao.versoes || []).length + 1;
       pub.liberadaEm = agoraIso;
       pub.liberadaPorNome = usuario.nome || '';
       if (avaliacao.encaminhadaEm) pub.retificadaEm = agoraIso;
@@ -9564,18 +9688,19 @@ function AvEditorAvaliacao({
       lote.set(db.collection('notificacoes').doc(idNotif), {
         funcionarioId: avaliacao.funcionarioId,
         tipo: 'avaliacao',
-        titulo: avaliacao.encaminhadaEm ? 'Sua avaliação foi atualizada' : 'Sua avaliação de desempenho está disponível',
-        texto: `A avaliação do ${avRotuloTri(avaliacao.trimestre)} foi enviada por ${usuario.nome || 'seu responsável'}. Abra em Minha avaliação.`,
+        titulo: avaliacao.encaminhadaEm ? 'Nova versão da sua avaliação para assinar' : 'Sua avaliação aguarda leitura e assinatura',
+        texto: `A avaliação do ${avRotuloTri(avaliacao.trimestre)} foi assinada por ${usuario.nome || 'seu avaliador'}. Leia e assine em Minha avaliação.`,
         abrirAba: 'minhaAvaliacao',
         lida: false,
         criadoEm: firebase.firestore.FieldValue.serverTimestamp()
       });
       await lote.commit();
       enviarPushNotificacoes([idNotif]);
-      setMsg('✓ Avaliação liberada. O colaborador já pode ver em "Minha ficha".');
+      setAssinandoEnvio(false);
+      setMsg('✓ Assinada e enviada. Aguardando a ciência e a assinatura do colaborador em "Minha avaliação".');
     } catch (err) {
       console.error(err);
-      setErro('Não consegui liberar. Nada foi alterado.');
+      setErro('Não consegui assinar e enviar. Nada foi alterado.');
     }
     setSalvando(false);
   }
@@ -9587,8 +9712,11 @@ function AvEditorAvaliacao({
     setSalvando(true);
     setErro('');
     try {
+      const pubAtual = avPublicadasPorId[avaliacao.id] || null;
       await ref.update({
         status: 'em_revisao',
+        // nova versão: a assinatura do avaliador recomeça; a versão anterior (com as assinaturas) fica guardada
+        assinaturaAvaliador: firebase.firestore.FieldValue.delete(),
         versoes: [...(avaliacao.versoes || []), {
           em: new Date().toISOString(),
           porNome: usuario.nome || '-',
@@ -9597,9 +9725,18 @@ function AvEditorAvaliacao({
           conteudo: avaliacao.conteudo,
           notas: avaliacao.notas,
           comentariosAvaliador: avaliacao.comentariosAvaliador || '',
-          media: avaliacao.media || null
+          media: avaliacao.media || null,
+          substituida: true,
+          assinaturaAvaliador: avaliacao.assinaturaAvaliador ? {
+            nome: avaliacao.assinaturaAvaliador.nome,
+            em: avaliacao.assinaturaAvaliador.em
+          } : null,
+          assinaturaAvaliado: pubAtual && pubAtual.assinaturaAvaliado ? {
+            nome: pubAtual.assinaturaAvaliado.nome,
+            em: pubAtual.assinaturaAvaliado.em
+          } : null
         }],
-        historico: [...(avaliacao.historico || []), hist(`reabriu a avaliação aprovada para correção: ${corrigindo.justificativa.trim()}`)]
+        historico: [...(avaliacao.historico || []), hist(`abriu nova versão (a anterior foi substituída): ${corrigindo.justificativa.trim()}`)]
       });
       setCorrigindo(null);
       setMsg('Avaliação reaberta para correção. A versão aprovada anterior fica guardada no histórico de versões; o funcionário continua vendo a versão aprovada até a nova aprovação.');
@@ -9642,7 +9779,9 @@ function AvEditorAvaliacao({
     className: `av-status s-${avaliacao.status}`
   }, AV_STATUS[avaliacao.status]), avaliacao.aprovadoPorNome && (avaliacao.status === 'aprovada' || avaliacao.status === 'feedback') ? ` · aprovada por ${avaliacao.aprovadoPorNome}` : '', /*#__PURE__*/React.createElement(AvSeloLiberacao, {
     a: avaliacao
-  }), /*#__PURE__*/React.createElement("span", {
+  }), (avaliacao.assinaturaAvaliador || (avPublicadasPorId[avaliacao.id] || {}).assinaturaAvaliado) && /*#__PURE__*/React.createElement("span", {
+    className: "av-enviada av-ass-status"
+  }, avaliacao.assinaturaAvaliador ? `✍️ Avaliador: ${avaliacao.assinaturaAvaliador.nome} (${quandoBrasilia(avaliacao.assinaturaAvaliador.em)})` : '', (avPublicadasPorId[avaliacao.id] || {}).assinaturaAvaliado ? ` · Avaliado: ${avPublicadasPorId[avaliacao.id].assinaturaAvaliado.nome} (${quandoBrasilia(avPublicadasPorId[avaliacao.id].assinaturaAvaliado.em)})` : avaliacao.assinaturaAvaliador ? ' · Avaliado: aguardando' : ''), /*#__PURE__*/React.createElement("span", {
     className: "av-enviada av-preenchida"
   }, "\u270D\uFE0F Preenchida por ", avaliacao.revisadoPorNome || avaliacao.geradoPorNome || '-', avaliacao.revisadoEm ? ` (última alteração ${quandoBrasilia(avaliacao.revisadoEm)})` : avaliacao.geradoEm ? ` (gerada ${quandoBrasilia(avaliacao.geradoEm)})` : ''), /*#__PURE__*/React.createElement("span", {
     className: "av-enviada av-registradores"
@@ -9865,7 +10004,7 @@ function AvEditorAvaliacao({
     key: i
   }, quandoBrasilia(h.em), " \u2014 ", h.porNome, " ", h.texto)))), aprovando && /*#__PURE__*/React.createElement("div", {
     className: "av-confirmar"
-  }, pendentesNota.length ? /*#__PURE__*/React.createElement(React.Fragment, null, "Antes de aprovar, confirme (ou deixe sem nota, com justificativa) os crit\xE9rios com sugest\xE3o: ", /*#__PURE__*/React.createElement("strong", null, pendentesNota.map(x => x.nome).join(', ')), ".") : /*#__PURE__*/React.createElement(React.Fragment, null, "Aprovar a avalia\xE7\xE3o de ", /*#__PURE__*/React.createElement("strong", null, funcionario ? funcionario.nome : ''), "? Ela fica travada como registro hist\xF3rico, mas ", /*#__PURE__*/React.createElement("strong", null, "o colaborador s\xF3 v\xEA depois que voc\xEA clicar em \u201CLiberar avalia\xE7\xE3o\u201D"), ". Corre\xE7\xF5es depois s\xF3 com justificativa."), /*#__PURE__*/React.createElement("div", {
+  }, pendentesNota.length ? /*#__PURE__*/React.createElement(React.Fragment, null, "Antes de aprovar, confirme (ou deixe sem nota, com justificativa) os crit\xE9rios com sugest\xE3o: ", /*#__PURE__*/React.createElement("strong", null, pendentesNota.map(x => x.nome).join(', ')), ".") : /*#__PURE__*/React.createElement(React.Fragment, null, "Aprovar a avalia\xE7\xE3o de ", /*#__PURE__*/React.createElement("strong", null, funcionario ? funcionario.nome : ''), "? Ela fica travada como registro hist\xF3rico, mas ", /*#__PURE__*/React.createElement("strong", null, "o colaborador s\xF3 v\xEA depois que voc\xEA clicar em \u201CAssinar e enviar\u201D"), ". Corre\xE7\xF5es depois s\xF3 com justificativa."), /*#__PURE__*/React.createElement("div", {
     className: "av-acoes-voz"
   }, !pendentesNota.length && /*#__PURE__*/React.createElement("button", {
     type: "button",
@@ -9984,16 +10123,22 @@ function AvEditorAvaliacao({
   }, "Registrar feedback"), /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn",
-    onClick: () => avGerarPdf(avPublicacao({
+    onClick: () => avAbrirPdf({
       ...avaliacao,
       registradores: avaliacao.registradores || registradores
-    }, funcionario, config, (metas || []).filter(m => m.origemAvaliacaoId === avaliacao.id)), !(avaliacao.status === 'aprovada' || avaliacao.status === 'feedback'))
-  }, (avaliacao.status === 'aprovada' || avaliacao.status === 'feedback') ? "Gerar PDF" : "PDF preliminar"), podeAgir && avAguardandoEnvio(avaliacao) && /*#__PURE__*/React.createElement("button", {
+    }, funcionario, config, metas)
+  }, avPdfDefinitivoDisponivel(avaliacao) ? "PDF definitivo" : "PDF preliminar"), podeAgir && avAguardandoEnvio(avaliacao) && /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn av-btn-encaminhar",
-    onClick: encaminhar,
+    onClick: () => setAssinandoEnvio(true),
     disabled: salvando
-  }, "\uD83D\uDCE8 Liberar avalia\xE7\xE3o"))), ocAberta && /*#__PURE__*/React.createElement(AvModalOcorrencia, {
+  }, "\u270D\uFE0F Assinar e enviar"))), assinandoEnvio && /*#__PURE__*/React.createElement(AvDialogoAssinatura, {
+    titulo: "Assinatura do avaliador",
+    declaracao: `Ao assinar, você confirma esta avaliação de ${funcionario ? funcionario.nome : 'colaborador'} (${avRotuloTri(avaliacao.trimestre)}) e ela é enviada ao colaborador para leitura e assinatura. Depois disso fica travada: qualquer alteração abre uma nova versão e reinicia as assinaturas.`,
+    nomeInicial: usuario.nome || '',
+    aoCancelar: () => setAssinandoEnvio(false),
+    aoAssinar: encaminhar
+  }), ocAberta && /*#__PURE__*/React.createElement(AvModalOcorrencia, {
     o: ocAberta,
     nomeFuncionario: funcionario ? funcionario.nome : avaliacao.funcionarioNome,
     aoFechar: () => setOcAberta(null)
@@ -12546,10 +12691,10 @@ function AvRelatorios({
       type: "button",
       className: "btn secundario pequeno",
       onClick: () => aoAbrir(a.funcionarioId, 'avaliacoes')
-    }, "Abrir"), aprovada ? /*#__PURE__*/React.createElement("button", {
+    }, "Abrir"), avPdfDefinitivoDisponivel(a) ? /*#__PURE__*/React.createElement("button", {
       type: "button",
       className: "btn pequeno",
-      onClick: () => avGerarPdf(avPublicacao(a, f, config, metas.filter(m => m.origemAvaliacaoId === a.id)), false)
+      onClick: () => avAbrirPdf(a, f, config, metas)
     }, "PDF") : avPodeAvaliar(usuario, f) ? /*#__PURE__*/React.createElement("button", {
       type: "button",
       className: "btn secundario pequeno",
@@ -12570,8 +12715,39 @@ function AvMinhas({
   const [metasVis] = useAvConsulta('avaliacaoMetas', [['funcionarioId', '==', usuario.id], ['visivelFuncionario', '==', true]]);
   const metas = (metasVis || []).filter(m => !m.excluida);
   const [aberta, setAberta] = useState(null);
+  const [assinando, setAssinando] = useState(false);
+  const [msgAss, setMsgAss] = useState('');
   const lista = publicadas.slice().sort((a, b) => b.trimestre.localeCompare(a.trimestre));
   const p = aberta ? lista.find(x => x.id === aberta) : null;
+  // ciência e assinatura do avaliado (só nas próprias avaliações enviadas; uma vez)
+  async function assinarCiencia(ass) {
+    const agora = new Date().toISOString();
+    await db.collection('avaliacoesPublicadas').doc(p.id).update({
+      assinaturaAvaliado: {
+        imagem: ass.imagem,
+        nome: ass.nome,
+        porId: usuario.id,
+        porNome: usuario.nome || '-',
+        em: agora,
+        declaracao: 'ciência do conteúdo (não implica concordância)'
+      }
+    });
+    const destino = p.assinaturaAvaliador && p.assinaturaAvaliador.porId;
+    if (destino) {
+      const idN = `avass_${p.id}_${Date.now()}`.replace(/[^\w-]/g, '_');
+      db.collection('notificacoes').doc(idN).set({
+        funcionarioId: destino,
+        tipo: 'avaliacao',
+        titulo: 'Avaliação assinada pelo colaborador',
+        texto: `${usuario.nome || 'O colaborador'} assinou a ciência da avaliação do ${avRotuloTri(p.trimestre)}. O PDF definitivo já está disponível.`,
+        abrirAba: 'avaliacoes',
+        lida: false,
+        criadoEm: firebase.firestore.FieldValue.serverTimestamp()
+      }).then(() => enviarPushNotificacoes([idN])).catch(e => console.error(e));
+    }
+    setAssinando(false);
+    setMsgAss('✓ Assinatura registrada. O PDF definitivo já pode ser baixado.');
+  }
   return /*#__PURE__*/React.createElement("div", null, !soAvaliacoes && /*#__PURE__*/React.createElement("div", {
     className: "av-secao-titulo"
   }, "Minhas avalia\xE7\xF5es"), erro && /*#__PURE__*/React.createElement("div", {
@@ -12584,7 +12760,7 @@ function AvMinhas({
     className: "av-tabela-wrap"
   }, /*#__PURE__*/React.createElement("table", {
     className: "av-tabela"
-  }, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "Per\xEDodo"), /*#__PURE__*/React.createElement("th", null, "M\xE9dia"), /*#__PURE__*/React.createElement("th", null, "Feedback"), /*#__PURE__*/React.createElement("th", null))), /*#__PURE__*/React.createElement("tbody", null, lista.map(a => /*#__PURE__*/React.createElement("tr", {
+  }, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "Per\xEDodo"), /*#__PURE__*/React.createElement("th", null, "M\xE9dia"), /*#__PURE__*/React.createElement("th", null, "Assinatura"), /*#__PURE__*/React.createElement("th", null))), /*#__PURE__*/React.createElement("tbody", null, lista.map(a => /*#__PURE__*/React.createElement("tr", {
     key: a.id
   }, /*#__PURE__*/React.createElement("td", {
     "data-rotulo": "Per\xEDodo"
@@ -12594,11 +12770,16 @@ function AvMinhas({
     nota: a.media
   })) : null), /*#__PURE__*/React.createElement("td", {
     "data-rotulo": "Feedback"
-  }, a.feedbackEm ? formatarDataBr(a.feedbackEm) : 'Ainda não realizado'), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("button", {
+  }, a.assinaturaAvaliado ? `✅ Assinada em ${quandoBrasilia(a.assinaturaAvaliado.em)}` : /*#__PURE__*/React.createElement("strong", {
+    className: "av-pendente-ass"
+  }, "\u270D\uFE0F Aguardando sua assinatura")), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("button", {
     type: "button",
-    className: "btn secundario pequeno",
-    onClick: () => setAberta(a.id)
-  }, "Ver"), " ", /*#__PURE__*/React.createElement("button", {
+    className: a.assinaturaAvaliado ? "btn secundario pequeno" : "btn pequeno",
+    onClick: () => {
+      setAberta(a.id);
+      setMsgAss('');
+    }
+  }, a.assinaturaAvaliado ? "Ver" : "Ler e assinar"), " ", a.assinaturaAvaliado && /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn pequeno",
     onClick: () => avGerarPdf(a, false)
@@ -12654,7 +12835,35 @@ function AvMinhas({
     className: "av-lista"
   }, p.registrosConsiderados.map((x, i) => /*#__PURE__*/React.createElement("li", {
     key: i
-  }, x.data ? formatarDataBr(x.data) + ' · ' : '', [x.tipo, x.categoria].filter(Boolean).join(' · '), x.tipo || x.categoria ? ': ' : '', x.descricao))))), !soAvaliacoes && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
+  }, x.data ? formatarDataBr(x.data) + ' · ' : '', [x.tipo, x.categoria].filter(Boolean).join(' · '), x.tipo || x.categoria ? ': ' : '', x.descricao)))), /*#__PURE__*/React.createElement("div", {
+    className: "av-assinaturas-box"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "av-secao-titulo"
+  }, "Assinaturas"), /*#__PURE__*/React.createElement("div", null, "Avaliador: ", p.assinaturaAvaliador ? `${p.assinaturaAvaliador.nome} — assinou em ${quandoBrasilia(p.assinaturaAvaliador.em)}` : 'enviada antes da assinatura digital'), /*#__PURE__*/React.createElement("div", null, "Voc\xEA: ", p.assinaturaAvaliado ? `${p.assinaturaAvaliado.nome} — assinou em ${quandoBrasilia(p.assinaturaAvaliado.em)}` : 'ainda não assinou'), !p.assinaturaAvaliado ? /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
+    className: "av-dica",
+    style: {
+      margin: '6px 0'
+    }
+  }, "Leia toda a avalia\xE7\xE3o acima. A sua assinatura confirma que voc\xEA recebeu e tomou ci\xEAncia do conte\xFAdo \u2014 n\xE3o significa que concorda com as notas ou coment\xE1rios. O PDF definitivo sai depois da sua assinatura."), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn",
+    onClick: () => setAssinando(true)
+  }, "\u270D\uFE0F Assinar ci\xEAncia")) : /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn pequeno",
+    style: {
+      marginTop: 6
+    },
+    onClick: () => avGerarPdf(p, false)
+  }, "Baixar PDF definitivo"), msgAss && /*#__PURE__*/React.createElement("div", {
+    className: "av-ok"
+  }, msgAss)), assinando && /*#__PURE__*/React.createElement(AvDialogoAssinatura, {
+    titulo: "Ci\xEAncia da avalia\xE7\xE3o",
+    declaracao: `Declaro que recebi e li a avaliação de desempenho do ${avRotuloTri(p.trimestre)}. Esta assinatura representa ciência do conteúdo e não necessariamente concordância com as notas ou comentários.`,
+    nomeInicial: usuario.nome || '',
+    aoCancelar: () => setAssinando(false),
+    aoAssinar: assinarCiencia
+  })), !soAvaliacoes && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
     className: "av-secao-titulo"
   }, "Minhas metas"), metas.length === 0 ? /*#__PURE__*/React.createElement("div", {
     className: "av-vazio"
@@ -13414,9 +13623,9 @@ function AvPerfilAvaliacoes({
     }, "—"), a && (aprovada(a) || podeAvaliar) && h("button", {
       type: "button",
       className: "btn secundario pequeno",
-      title: aprovada(a) ? 'Relatório oficial (o mesmo documento que o funcionário recebe)' : 'Versão preliminar — ainda não aprovada',
-      onClick: () => avGerarPdf(avPublicacao(a, f, config, (metas || []).filter(m => m.origemAvaliacaoId === a.id)), !aprovada(a))
-    }, aprovada(a) ? 'PDF' : 'PDF preliminar')));
+      title: avPdfDefinitivoDisponivel(a) ? 'PDF definitivo (assinado pelo avaliador e pelo avaliado)' : 'Versão preliminar — o definitivo sai depois das duas assinaturas',
+      onClick: () => avAbrirPdf(a, f, config, metas)
+    }, avPdfDefinitivoDisponivel(a) ? 'PDF' : 'PDF preliminar')));
   })))), h("div", {
     style: {
       marginTop: 16
@@ -13699,6 +13908,8 @@ function AbaAvaliacoes({
   const [registros,, erroReg] = useAvConsulta('avaliacaoRegistros', escopo, pronto);
   const [avaliacoes] = useAvConsulta('avaliacoesTrimestrais', escopo, pronto);
   const [metasTodas] = useAvConsulta('avaliacaoMetas', escopo, pronto);
+  const [publicadasGestao] = useAvConsulta('avaliacoesPublicadas', escopo, pronto);
+  avPublicadasPorId = useMemo(() => Object.fromEntries((publicadasGestao || []).map(p => [p.id, p])), [publicadasGestao]);
   const metas = useMemo(() => (metasTodas || []).filter(m => !m.excluida), [metasTodas]);
   const [tela, setTela] = useState({
     nome: 'equipe'
