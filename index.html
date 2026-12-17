@@ -9081,6 +9081,12 @@ function avPublicacao(av, funcionario, config, metasNovas) {
 async function avGerarPdf(p, preliminar) {
   // validação: sem a assinatura do avaliado, nunca sai como definitivo
   if (!preliminar && !(p && p.assinaturaAvaliado)) preliminar = true;
+  // assinaturas e imagens guardadas à parte ("midia:...") viram imagem de novo para o PDF
+  try {
+    [p] = await resolverMidias([p]);
+  } catch (e) {
+    console.error(e);
+  }
   let formacao = null,
     anterior = null;
   try {
