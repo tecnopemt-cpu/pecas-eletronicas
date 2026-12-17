@@ -2007,6 +2007,14 @@
 .mt-clipe.on{border-color:var(--laranja);background:var(--laranja-bg)}
 .mt-anexo-mini{display:block;max-width:120px;max-height:90px;border-radius:6px;margin-top:4px;border:1px solid var(--borda)}
 .mt-rodape{border-top:1px solid var(--borda);padding-top:14px;margin-top:16px}
+.mt-obrig{color:var(--vermelho)}
+.mt-categorias{display:flex;flex-wrap:wrap;gap:8px}
+.mt-cat{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--borda);background:var(--branco,#fff);border-radius:20px;padding:4px 12px 4px 4px;font-size:13px;cursor:pointer;min-height:36px;color:var(--texto)}
+.mt-cat.on{font-weight:700;box-shadow:0 0 0 2px rgba(0,0,0,.04)}
+.mt-cat-ic{width:28px;height:28px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:15px}
+.av-meta-cat-linha{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.av-meta-cat-ic{width:38px;height:38px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:20px;flex:0 0 38px}
+.av-cat{display:inline-flex;align-items:center;gap:4px;border-radius:12px;padding:2px 10px;font-size:11.5px;font-weight:700}
 </style>
 </head>
 <body>
@@ -6708,6 +6716,74 @@ const AV_STATUS = {
   aprovada: 'Aprovada',
   feedback: 'Feedback realizado'
 };
+// categoria da meta (obrigatória no cadastro): identificação visual no cartão, com ícone e cor
+const AV_CATEGORIAS_META = [{
+  k: 'qualificacao',
+  nome: 'Qualificação profissional',
+  ic: '🎓',
+  cor: '#2563eb',
+  fundo: '#e8f0fe'
+}, {
+  k: 'tecnica',
+  nome: 'Conhecimento técnico',
+  ic: '💡',
+  cor: '#1e7a3c',
+  fundo: '#e6f4ea'
+}, {
+  k: 'processos',
+  nome: 'Processos e rotinas',
+  ic: '📋',
+  cor: '#6d28d9',
+  fundo: '#f0eafd'
+}, {
+  k: 'comportamental',
+  nome: 'Comportamento e autonomia',
+  ic: '⚙️',
+  cor: '#0f766e',
+  fundo: '#e0f4f1'
+}, {
+  k: 'produtividade',
+  nome: 'Qualidade e produtividade',
+  ic: '📈',
+  cor: '#e97307',
+  fundo: '#fdf0e3'
+}, {
+  k: 'atendimento',
+  nome: 'Atendimento ao cliente',
+  ic: '🤝',
+  cor: '#be185d',
+  fundo: '#fce7f1'
+}, {
+  k: 'seguranca',
+  nome: 'Segurança do trabalho',
+  ic: '🦺',
+  cor: '#c0392b',
+  fundo: '#fdecea'
+}, {
+  k: 'outros',
+  nome: 'Outros',
+  ic: '🎯',
+  cor: '#5f6368',
+  fundo: '#f1f3f4'
+}];
+const avCategoriaMeta = k => AV_CATEGORIAS_META.find(c => c.k === k) || null;
+function AvSeloCategoria({
+  m,
+  so
+}) {
+  const c = avCategoriaMeta(m && m.categoria);
+  if (!c) return null;
+  return /*#__PURE__*/React.createElement("span", {
+    className: `av-cat ${so === 'icone' ? 'av-cat-ic' : ''}`,
+    style: {
+      color: c.cor,
+      background: c.fundo
+    },
+    title: c.nome
+  }, /*#__PURE__*/React.createElement("span", {
+    "aria-hidden": "true"
+  }, c.ic), so === 'icone' ? null : ` ${c.nome}`);
+}
 const AV_STATUS_META = ['Não iniciada', 'Em andamento', 'Concluída', 'Parcialmente concluída', 'Não concluída', 'Cancelada'];
 const AV_MIN_EVIDENCIAS = 3; // abaixo disso a avaliação mostra "evidências insuficientes"
 
@@ -11045,6 +11121,7 @@ function AvModalMeta({
     criterioConclusao: '',
     prazo: '',
     responsavelNome: usuario.nome || '',
+    categoria: '',
     status: 'Não iniciada',
     visivelFuncionario: true,
     acoes: [],
@@ -11128,6 +11205,11 @@ function AvModalMeta({
       setErro('Dê um título à meta.');
       return;
     }
+    // obrigatória no cadastro (metas antigas sem categoria continuam salvando)
+    if (!f.categoria && (nova || meta && meta.categoria)) {
+      setErro('Escolha a categoria da meta.');
+      return;
+    }
     if (f.status === 'Cancelada' && (!meta || meta.status !== 'Cancelada') && !justificativa.trim()) {
       setErro('Para cancelar uma meta, informe a justificativa.');
       return;
@@ -11145,6 +11227,7 @@ function AvModalMeta({
         criterioConclusao: f.criterioConclusao || '',
         prazo: f.prazo || '',
         responsavelNome: f.responsavelNome || '',
+        categoria: f.categoria || '',
         status: f.status,
         visivelFuncionario: !!f.visivelFuncionario,
         evidencias: f.evidencias || [],
@@ -11166,6 +11249,7 @@ function AvModalMeta({
       } else {
         const mudou = [];
         if (meta.status !== f.status) mudou.push(`status: ${meta.status} → ${f.status}`);
+        if ((meta.categoria || '') !== (dados.categoria || '')) mudou.push(`categoria: ${(avCategoriaMeta(meta.categoria) || {}).nome || '—'} → ${(avCategoriaMeta(dados.categoria) || {}).nome || '—'}`);
         ['titulo', 'descricao', 'objetivo', 'criterioConclusao', 'prazo', 'responsavelNome'].forEach(k => {
           if (String(meta[k] || '') !== String(dados[k] || '')) mudou.push(k === 'prazo' ? `prazo: ${meta.prazo ? formatarDataBr(meta.prazo) : '-'} → ${dados.prazo ? formatarDataBr(dados.prazo) : '-'}` : `alterou ${k === 'criterioConclusao' ? 'critério de conclusão' : k === 'responsavelNome' ? 'responsável' : k === 'titulo' ? 'título' : k}`);
         });
@@ -11275,7 +11359,34 @@ function AvModalMeta({
     placeholder: meta && !meta.titulo ? meta.descricao : 'Ex.: Dominar o diagnóstico de placas Genie',
     maxLength: 120,
     "aria-label": "T\xEDtulo da meta"
-  }))), rot('\uD83D\uDCC4', 'Descri\xE7\xE3o'), h("textarea", {
+  }))), rot('\uD83C\uDFF7\uFE0F', 'Categoria da meta', h("span", {
+    className: "mt-obrig"
+  }, " *")), h("div", {
+    className: "mt-categorias",
+    role: "radiogroup",
+    "aria-label": "Categoria da meta"
+  }, AV_CATEGORIAS_META.map(c => {
+    const on = f.categoria === c.k;
+    return h("button", {
+      key: c.k,
+      type: "button",
+      role: "radio",
+      "aria-checked": on,
+      className: `mt-cat ${on ? 'on' : ''}`,
+      style: on ? {
+        borderColor: c.cor,
+        background: c.fundo,
+        color: c.cor
+      } : undefined,
+      onClick: () => set('categoria', c.k)
+    }, h("span", {
+      className: "mt-cat-ic",
+      style: {
+        background: c.fundo
+      },
+      "aria-hidden": "true"
+    }, c.ic), c.nome);
+  })), rot('\uD83D\uDCC4', 'Descri\xE7\xE3o'), h("textarea", {
     rows: 3,
     value: f.descricao,
     onChange: e => set('descricao', e.target.value),
@@ -11627,6 +11738,24 @@ function AvMetasCards({
       onClick: () => setAberta(aberta === m.id ? null : m.id),
       "aria-expanded": somenteLeitura ? exp : undefined
     }, /*#__PURE__*/React.createElement("span", {
+      className: "av-meta-cat-linha"
+    }, avCategoriaMeta(m.categoria) ? /*#__PURE__*/React.createElement("span", {
+      className: "av-meta-cat-ic",
+      style: {
+        background: avCategoriaMeta(m.categoria).fundo,
+        color: avCategoriaMeta(m.categoria).cor
+      },
+      title: avCategoriaMeta(m.categoria).nome,
+      "aria-hidden": "true"
+    }, avCategoriaMeta(m.categoria).ic) : null, /*#__PURE__*/React.createElement(AvSeloCategoria, {
+      m: m
+    }), !m.categoria && !somenteLeitura ? /*#__PURE__*/React.createElement("span", {
+      className: "av-cat",
+      style: {
+        color: 'var(--texto-fraco)',
+        background: 'var(--fundo)'
+      }
+    }, "Sem categoria") : null), /*#__PURE__*/React.createElement("span", {
       className: "av-meta-topo"
     }, /*#__PURE__*/React.createElement("strong", null, avTituloMeta(m)), /*#__PURE__*/React.createElement("span", {
       className: `av-meta-sit s-${avSemAcento(sit).replace(/\s+/g, '-')}`
