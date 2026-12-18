@@ -7026,7 +7026,7 @@ function AvDialogoAssinatura({
       });
     } catch (err) {
       console.error(err);
-      alert('Não consegui registrar a assinatura. Tente de novo.');
+      alert(err && err.code === 'permission-denied' ? 'O banco recusou a assinatura (as regras do banco no Firebase estão desatualizadas). Avise o administrador.' : `Não consegui registrar a assinatura (${err && (err.code || err.message) || 'erro'}). Tente de novo.`);
     }
     setEnviando(false);
   }
@@ -9707,7 +9707,7 @@ function AvEditorAvaliacao({
       setMsg('✓ Assinada e enviada. Aguardando a ciência e a assinatura do colaborador em "Minha avaliação".');
     } catch (err) {
       console.error(err);
-      setErro('Não consegui assinar e enviar. Nada foi alterado.');
+      setErro(err && err.code === 'permission-denied' ? 'O banco recusou a assinatura: as regras do banco no Firebase ainda são as antigas. Publique as regras atualizadas (seguranca/firestore.rules) e tente de novo. Nada foi alterado.' : `Não consegui assinar e enviar (${err && (err.code || err.message) || 'erro'}). Nada foi alterado.`);
     }
     setSalvando(false);
   }
