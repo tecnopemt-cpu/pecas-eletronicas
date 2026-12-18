@@ -44,3 +44,10 @@ console.log('\n== EQUIPE:', JSON.stringify(conta(funcs, f => f.status || (f.ativ
 console.log('\n== NOTIFICAÇÕES:', notifs.length, '· não lidas:', notifs.filter(n => !n.lida).length, '· +30 dias:', notifs.filter(n => dias(n.criadoEm || n.em || n.data) > 30).length, '· +90 dias:', notifs.filter(n => dias(n.criadoEm || n.em || n.data) > 90).length);
 console.log('== CONFIG por tipo:', JSON.stringify(conta(configs, c => c.tipo || 'outro')));
 console.log('== CÓDIGOS de assinatura:', codigos.length, '· usados:', codigos.filter(c => c.usado).length, '· expirados sem uso:', codigos.filter(c => !c.usado && c.expiraEm && new Date(c.expiraEm) < agora).length);
+// assinaturas da avaliação (só contagens)
+try {
+  const [tri, pubs] = await Promise.all(['avaliacoesTrimestrais', 'avaliacoesPublicadas'].map(ler));
+  console.log('\n== AVALIAÇÕES: trimestrais', tri.length, '· aguardando assinatura do avaliador:', tri.filter(a => (a.status === 'aprovada' || a.status === 'feedback') && a.aguardandoEnvio === true).length, '· assinadas pelo avaliador:', tri.filter(a => a.assinaturaAvaliador).length, '· enviadas (publicadas):', pubs.length, '· com assinatura do avaliador:', pubs.filter(p => p.assinaturaAvaliador).length, '· assinadas pelo avaliado:', pubs.filter(p => p.assinaturaAvaliado).length);
+  const ult = tri.filter(a => a.assinaturaAvaliador).map(a => a.assinaturaAvaliador.em).sort().slice(-1)[0];
+  console.log('  última assinatura de avaliador:', ult || '—');
+} catch (e) { console.log('avaliações:', e.message); }
