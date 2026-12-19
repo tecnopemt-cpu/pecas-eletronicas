@@ -1,0 +1,115 @@
+{
+  "atualizadoEm": "2026-12-19T07:36:48.684Z",
+  "politica": {
+    "diarios": 7,
+    "mensais": 3,
+    "limiteBytes": 629145600
+  },
+  "backups": [
+    {
+      "arquivo": "backup-20261219-0736-automatico.tpbak",
+      "partes": [
+        "backup-20261219-0736-automatico.tpbak"
+      ],
+      "criadoEm": "2026-12-19T07:36:18.345Z",
+      "tipo": "automatico",
+      "tamanho": 86933547,
+      "sha256Arquivo": "00b658df8a493c62857725962638e7331426def7afc84fd7cd253615f70d5a2e",
+      "chaveId": "debc1ea75db10968",
+      "totalDocumentos": 4305,
+      "imagens": 730,
+      "commitCodigo": "6dafd1f183f9f3d073054cb88ddf0bf90a146694",
+      "verificacaoOk": true
+    },
+    {
+      "arquivo": "backup-20261218-0753-automatico.tpbak",
+      "partes": [
+        "backup-20261218-0753-automatico.tpbak"
+      ],
+      "criadoEm": "2026-12-18T07:53:41.803Z",
+      "tipo": "automatico",
+      "tamanho": 84277325,
+      "sha256Arquivo": "09daf48cc5a4bae977e0187989a3935064003eba4c2959baa7e54f0caad1cfdb",
+      "chaveId": "debc1ea75db10968",
+      "totalDocumentos": 4110,
+      "imagens": 699,
+      "commitCodigo": "43be229d0fffbc1c20f1c980e8fd21469835a7e4",
+      "verificacaoOk": true
+    },
+    {
+      "arquivo": "backup-20261217-0812-automatico.tpbak",
+      "partes": [
+        "backup-20261217-0812-automatico.tpbak"
+      ],
+      "criadoEm": "2026-12-17T08:12:12.888Z",
+      "tipo": "automatico",
+      "tamanho": 83231955,
+      "sha256Arquivo": "3642d6e915f5c8be20a318a32712ed75eb3b01b56fd997b7b6ca19256b8e4fca",
+      "chaveId": "debc1ea75db10968",
+      "totalDocumentos": 3922,
+      "imagens": 686,
+      "commitCodigo": "f202dea1c7e58d7e665d739b04c3afb9e37bdf47",
+      "verificacaoOk": true
+    },
+    {
+      "arquivo": "backup-20261216-1317-automatico.tpbak",
+      "partes": [
+        "backup-20261216-1317-automatico.tpbak"
+      ],
+      "criadoEm": "2026-12-16T13:17:34.104Z",
+      "tipo": "automatico",
+      "tamanho": 82773685,
+      "sha256Arquivo": "e617f0cba65bdb3c1d955f0f85a89ba4648bceb2f3b9d2554a6e6048c679c1d6",
+      "chaveId": "debc1ea75db10968",
+      "totalDocumentos": 3835,
+      "imagens": 682,
+      "commitCodigo": "33808d06769823878c6679bd4ea95070f5fbd56a",
+      "verificacaoOk": true
+    },
+    {
+      "arquivo": "backup-20261215-2123-automatico.tpbak",
+      "partes": [
+        "backup-20261215-2123-automatico.tpbak"
+      ],
+      "criadoEm": "2026-12-15T21:23:08.392Z",
+      "tipo": "automatico",
+      "tamanho": 81671892,
+      "sha256Arquivo": "0f827797b43fbc1119c289cbc87dbf04dabb084694a7a7887caf9950dd86795c",
+      "chaveId": "debc1ea75db10968",
+      "totalDocumentos": 3756,
+      "imagens": 671,
+      "commitCodigo": "33808d06769823878c6679bd4ea95070f5fbd56a",
+      "verificacaoOk": true
+    },
+    {
+      "arquivo": "backup-20261214-1700-automatico.tpbak",
+      "partes": [
+        "backup-20261214-1700-automatico.tpbak"
+      ],
+      "criadoEm": "2026-12-14T17:00:39.682Z",
+      "tipo": "automatico",
+      "tamanho": 80808990,
+      "sha256Arquivo": "d0ce3eb3687486bb860ae4835a7d0a8caba0c0532e3fe3b5276be7cb828b8f2a",
+      "chaveId": "debc1ea75db10968",
+      "totalDocumentos": 3668,
+      "imagens": 662,
+      "commitCodigo": "33808d06769823878c6679bd4ea95070f5fbd56a",
+      "verificacaoOk": true
+    },
+    {
+      "arquivo": "backup-20261213-1543-automatico.tpbak",
+      "partes": [
+        "backup-20261213-1543-automatico.tpbak"
+      ],
+      "criadoEm": "2026-12-13T15:43:11.554Z",
+      "tipo": "automatico",
+      "tamanho": 80354844,
+      "sha256Arquivo": "15669140662805cdd2807bc43fe27609f42bb68352100a74adca281ca615cf63",
+      "chaveId": "debc1ea75db10968",
+      "totalDocumentos": 3630,
+      "imagens": 658,
+      "commitCodigo": "63139691735d1cd1738422a70c9f6ae6a3f50a81",
+      "verificacaoOk": true
+    }
+  ]
+}
